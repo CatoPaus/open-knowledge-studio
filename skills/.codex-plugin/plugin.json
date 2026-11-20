@@ -1,0 +1,38 @@
+{
+  "name": "open-knowledge-studio",
+  "version": "2.0.0",
+  "description": "Agent skills for Open Knowledge Studio: grounded ICM research pipelines, OKF v0.3 knowledge bundles, and interactive A2UI v1.0 surfaces.",
+  "author": {
+    "name": "Cato Paus Skrede",
+    "url": "https://github.com/CatoPaus"
+  },
+  "homepage": "https://github.com/CatoPaus/open-knowledge-studio",
+  "repository": "https://github.com/CatoPaus/open-knowledge-studio",
+  "license": "MIT",
+  "keywords": [
+    "icm",
+    "okf",
+    "open-knowledge-format",
+    "a2ui",
+    "knowledge-graph"
+  ],
+  "skills": [
+    "./icm-co-architect",
+    "./okf-bundle"
+  ],
+  "interface": {
+    "displayName": "Open Knowledge Studio",
+    "shortDescription": "Grounded ICM research, OKF v0.3 bundles, and A2UI v1.0 studios",
+    "longDescription": "Use icm-co-architect to build grounded 4-stage ICM research courses, briefings, and multimodal A2UI v1.0 studios. Use okf-bundle to validate, curate, audit source drift, and visualize Open Knowledge Format v0.3 knowledge bundles.",
+    "developerName": "Cato Paus Skrede",
+    "category": "Developer Tools",
+    "capabilities": [
+      "Skills"
+    ],
+    "defaultPrompt": [
+      "Initialize an Open Knowledge Studio workspace and guide me step-by-step to build a grounded research course.",
+      "Validate our workspace/bundle for strict OKF v0.3 conformance and inspect source drift."
+    ],
+    "websiteURL": "https://github.com/CatoPaus/open-knowledge-studio"
+  }
+}
