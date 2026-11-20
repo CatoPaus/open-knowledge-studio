@@ -31,7 +31,8 @@
     "cli:validate-icm": "node bin/oks.mjs --validate-icm",
     "cli:drift": "node bin/oks.mjs --check-drift",
     "cli:inventory": "node bin/oks.mjs --inventory",
-    "test": "node bin/oks.mjs --test",
+    "cli:init": "node bin/oks.mjs --init",
+    "test": "node bin/oks.mjs --test && node scripts/test-plugin.mjs",
     "spec:check": "node bin/oks.mjs --spec-check",
     "typecheck": "npx tsc --noEmit",
     "clean": "node scripts/cleanup.js"

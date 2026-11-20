@@ -5,7 +5,7 @@ import { resolveOksModelStack } from './interactions/index.js';
 import { inferSourceMimeTypeFromUrl, normalizeCanonicalSourceUrl, regenerateBundleIndexes, resolveRedirect, transliterateNordicAscii, truncateSlugAtWordBoundary, validateOkfBundle } from './okf/index.js';
 import { generateBundleVisualization } from './viz/index.js';
 import { closeActiveA2uiPingPongListener, generateA2uiSurface, openFileInSystemBrowser, startA2uiPingPongListener } from './a2ui/index.js';
-import { checkOkfBundleDrift, checkUpstreamSpecs, formatIcmPipelineStatus, formatIcmWorkspaceValidation, formatOkfBundleDrift, formatOkfBundleInventory, getIcmPipelineStatus, getOkfBundleInventory, validateIcmWorkspace } from './ops/index.js';
+import { checkOkfBundleDrift, checkUpstreamSpecs, formatIcmPipelineStatus, formatIcmWorkspaceValidation, formatOkfBundleDrift, formatOkfBundleInventory, getIcmPipelineStatus, getOkfBundleInventory, initOksWorkspace, validateIcmWorkspace } from './ops/index.js';
 import { resolveStage1PublicGapsFlow, runStage1Flow, runStage2Flow, runStage3Flow, runStage4Flow, verifyOkfConcept } from './pipeline/index.js';
 
 export * from './interactions/index.js';
@@ -33,6 +33,7 @@ if (
   process.argv.includes('--validate-icm') ||
   process.argv.includes('--check-drift') ||
   process.argv.includes('--inventory') ||
+  process.argv.includes('--init') ||
   process.argv.includes('--cli') ||
   process.argv.includes('--stage1') ||
   process.argv.includes('--stage2') ||
@@ -47,6 +48,19 @@ if (
   (async () => {
     if (process.argv.includes('--test')) {
       await runIcmSelfTests();
+      return;
+    }
+
+    if (process.argv.includes('--init')) {
+      const initIdx = process.argv.indexOf('--init');
+      const overwrite = process.argv.includes('--overwrite');
+      const targetArg = process.argv
+        .slice(initIdx + 1)
+        .find((a) => !a.startsWith('--'));
+      const res = initOksWorkspace(targetArg || process.cwd(), { overwrite });
+      console.log(
+        `[Open Knowledge Studio Init]: Initialized ${res.targetDir} (${res.createdFiles.length} created, ${res.skippedFiles.length} kept existing)`
+      );
       return;
     }
 
