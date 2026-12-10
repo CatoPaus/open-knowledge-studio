@@ -1952,13 +1952,26 @@ export interface ApplyIntermissionAdjudicationsOptions {
   nowIso?: string;
 }
 
-const ADJUDICATION_SECTION_HEADING_RE =
-  /intermission|cli:verify|discrepanc|conflict|konflikt|avvik|uavklart|kunnskapshull|\bhull\b|mangl|mangel|lakun|lacun|l[uü]cke|[aå]pne\s+(?:[\p{L}\-]+\s+){0,2}[\p{L}\-]*(?:punkt|avklaring|sp[oø]rsm[aå]l|hull|mangl|forhold|krav)|open\s+(?:[\p{L}\-]+\s+){0,2}[\p{L}\-]*(?:point|item|question|gap|issue|verif|check)|offene\s+(?:[\p{L}\-]+\s+){0,2}[\p{L}\-]*(?:punkt|frag|l[uü]cke|kl[aä]rung)|evidence\s+gap|knowledge\s+gap|unconfirmed|unverifi|ikke[\s-]+verifiser|verifiserings?\w*punkt|verifikasjons?\w*punkt|ikke\s+tilgjengelig\s+i\s+[aå]pne\s+kilder|not\s+available\s+in\s+(?:open|public)\s+sources|widerspr|abweichung|contradiction|[eé]cart|discrepanz/iu;
+const ADJUDICATION_COMPOUND_GAP_SRC =
+  '(?:kunnskaps|verifiserings?|verifikasjons?|informasjons|dokumentasjons|data|kilde|evidens|fakta)hull\\b|\\bhull\\b';
+const ADJUDICATION_UNCONFIRMED_OPEN_SOURCES_SRC =
+  'ikke\\s+(?:[\\p{L}\\-]+\\s+){0,2}(?:bekreft\\w*|verifiser\\w*|tilgjengelig\\w*)\\s+(?:fra|i)\\s+[aå]pne\\s+kilder|not\\s+(?:[\\p{L}\\-]+\\s+){0,2}(?:confirm\\w*|verifi\\w*|available)\\s+(?:from|in)\\s+(?:open|public)\\s+sources';
+const ADJUDICATION_LOCAL_GAP_HEADING_SRC =
+  'lokale\\s+[\\p{L}\\-]*(?:avklaring|verifisering|verifikasjon|punkt|hull)';
+
+const ADJUDICATION_SECTION_HEADING_RE = new RegExp(
+  `intermission|cli:verify|discrepanc|conflict|konflikt|avvik|uavklart|${ADJUDICATION_COMPOUND_GAP_SRC}|mangl|mangel|lakun|lacun|l[uü]cke|[aå]pne\\s+(?:[\\p{L}\\-]+\\s+){0,2}[\\p{L}\\-]*(?:punkt|avklaring|sp[oø]rsm[aå]l|hull|mangl|forhold|krav)|open\\s+(?:[\\p{L}\\-]+\\s+){0,2}[\\p{L}\\-]*(?:point|item|question|gap|issue|verif|check)|offene\\s+(?:[\\p{L}\\-]+\\s+){0,2}[\\p{L}\\-]*(?:punkt|frag|l[uü]cke|kl[aä]rung)|evidence\\s+gap|knowledge\\s+gap|unconfirmed|unverifi|ikke[\\s-]+verifiser|verifiserings?\\w*punkt|verifikasjons?\\w*punkt|${ADJUDICATION_UNCONFIRMED_OPEN_SOURCES_SRC}|${ADJUDICATION_LOCAL_GAP_HEADING_SRC}|widerspr|abweichung|contradiction|[eé]cart|discrepanz`,
+  'iu'
+);
 
 const ADJUDICATION_CONFLICT_HEADING_RE =
-  /discrepanc|conflict|konflikt|avvik|widerspr|abweichung|contradiction|[eé]cart|discrepanz/iu;
-const ADJUDICATION_OPENGAP_ONLY_HEADING_RE =
-  /kunnskapshull|\bhull\b|mangl|mangel|lakun|lacun|l[uü]cke|[aå]pne\s+(?:[\p{L}\-]+\s+){0,2}[\p{L}\-]*(?:punkt|avklaring|sp[oø]rsm[aå]l|hull|mangl|forhold|krav)|open\s+(?:[\p{L}\-]+\s+){0,2}[\p{L}\-]*(?:point|item|question|gap|issue|verif|check)|offene\s+(?:[\p{L}\-]+\s+){0,2}[\p{L}\-]*(?:punkt|frag|l[uü]cke|kl[aä]rung)|evidence\s+gap|knowledge\s+gap|unconfirmed|unverifi|ikke[\s-]+verifiser|verifiserings?\w*punkt|verifikasjons?\w*punkt|ikke\s+tilgjengelig\s+i\s+[aå]pne\s+kilder|not\s+available\s+in\s+(?:open|public)\s+sources|lokale\s+[\p{L}\-]*(?:avklaring|verifisering|verifikasjon|punkt)/iu;
+  /discrepanc|conflict|konflikt|avvik|motstrid|widerspr|abweichung|contradiction|[eé]cart|discrepanz/iu;
+const ADJUDICATION_CONFLICT_CUE_RE =
+  /\b(?:motstrid\w*|motsetning\w*|konflikt\w*|kildeavvik\w*|uoverensstemmels\w*|discrepanc\w*|conflict\w*|contradict\w*|inconsisten\w*|widerspr\w*|abweichung\w*)\b/iu;
+const ADJUDICATION_OPENGAP_ONLY_HEADING_RE = new RegExp(
+  `${ADJUDICATION_COMPOUND_GAP_SRC}|mangl|mangel|lakun|lacun|l[uü]cke|[aå]pne\\s+(?:[\\p{L}\\-]+\\s+){0,2}[\\p{L}\\-]*(?:punkt|avklaring|sp[oø]rsm[aå]l|hull|mangl|forhold|krav)|open\\s+(?:[\\p{L}\\-]+\\s+){0,2}[\\p{L}\\-]*(?:point|item|question|gap|issue|verif|check)|offene\\s+(?:[\\p{L}\\-]+\\s+){0,2}[\\p{L}\\-]*(?:punkt|frag|l[uü]cke|kl[aä]rung)|evidence\\s+gap|knowledge\\s+gap|unconfirmed|unverifi|ikke[\\s-]+verifiser|verifiserings?\\w*punkt|verifikasjons?\\w*punkt|${ADJUDICATION_UNCONFIRMED_OPEN_SOURCES_SRC}|${ADJUDICATION_LOCAL_GAP_HEADING_SRC}`,
+  'iu'
+);
 
 const ADJUDICATION_VS_UNAMBIGUOUS_RE = /\b(?:vs\.(?!\w)|vs\b|versus\b|kontra\b)/iu;
 const ADJUDICATION_VS_SEP_SRC =
@@ -2378,9 +2391,25 @@ function extractCitedClauseLeadOptions(clauses: string[]): OkfAdjudicationOption
   const extractedValues: string[] = [];
   const seenNormVals = new Set<string>();
 
+  const MISSING_VALUE_CLAUSE_RE =
+    /\b(?:fremg[aå]r\s+ikke|ikke\s+oppgitt|ikke\s+tilgjengelig|ikke\s+bekreft\w*|ukjent|mangler|not\s+(?:stated|listed|available|specified|confirmed)|unknown)\b/iu;
+  const isRejectedClauseCandidate = (v: string): boolean =>
+    !v ||
+    v.includes('@') ||
+    /^\/|https?:\/\//i.test(v) ||
+    /^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/i.test(v) ||
+    /^[a-z0-9]+-[a-z0-9-]+$/i.test(v) ||
+    /^\d{4}-\d{2}-\d{2}$/.test(v);
+
   for (const entry of citedClauses) {
-    const clean = entry.raw
+    const rawWithoutRefs = entry.raw
       .replace(/\[\^[A-Za-z0-9_\-]+\]/g, ' ')
+      .replace(/^\*\*[^*\r\n]{1,50}:\*\*\s*/, '')
+      .trim();
+    if (MISSING_VALUE_CLAUSE_RE.test(rawWithoutRefs)) {
+      return [];
+    }
+    const clean = rawWithoutRefs
       .replace(/\*\*/g, '')
       .replace(/\s+/g, ' ')
       .trim();
@@ -2413,12 +2442,35 @@ function extractCitedClauseLeadOptions(clauses: string[]): OkfAdjudicationOption
         candidate = leadNumeric[1].trim();
       }
     }
+    // Interior highlighted value span when the cited sub-bullet begins with source-attribution prose
+    // (e.g. `Facility service portal lists operating hours **07:00–16:30**[^facility-portal].`):
+    // accept only when the clause highlights a single unambiguous non-parenthetical numeric/code value.
+    if (!candidate) {
+      const interiorSpanRe =
+        /\*\*([^*\r\n]{1,45})\*\*|`([^`\r\n]{1,45})`|"([^"\r\n]{1,45})"|«([^»\r\n]{1,45})»|“([^”\r\n]{1,45})”|„([^“”\r\n]{1,45})[“”]/gu;
+      const qualifyingSpans: string[] = [];
+      for (const sm of rawWithoutRefs.matchAll(interiorSpanRe)) {
+        const spanVal = (sm[1] ?? sm[2] ?? sm[3] ?? sm[4] ?? sm[5] ?? sm[6] ?? '')
+          .replace(/\s+/g, ' ')
+          .trim();
+        if (!spanVal || spanVal.endsWith(':') || isRejectedClauseCandidate(spanVal)) continue;
+        if (!/\d/.test(spanVal)) continue;
+        const matchIdx = sm.index ?? 0;
+        let parenDepth = 0;
+        for (let k = 0; k < matchIdx; k++) {
+          if (rawWithoutRefs[k] === '(') parenDepth++;
+          else if (rawWithoutRefs[k] === ')' && parenDepth > 0) parenDepth--;
+        }
+        if (parenDepth > 0) continue;
+        qualifyingSpans.push(spanVal);
+      }
+      const uniqueNormSpans = new Set(qualifyingSpans.map((s) => normalizeOptionCompareText(s)).filter(Boolean));
+      if (uniqueNormSpans.size === 1 && qualifyingSpans.length >= 1) {
+        candidate = qualifyingSpans[0];
+      }
+    }
 
-    if (
-      !candidate ||
-      /^\/|https?:\/\//i.test(candidate) ||
-      /^[a-z0-9]+-[a-z0-9-]+$/i.test(candidate)
-    ) {
+    if (isRejectedClauseCandidate(candidate)) {
       return [];
     }
     const norm = normalizeOptionCompareText(candidate);
@@ -2728,6 +2780,7 @@ export function extractIntermissionAdjudications(doc: OKFDocument): OkfAdjudicat
   ): OkfAdjudicationItem[] => {
     interface RawParsedItem {
       num: number;
+      indent: number;
       rawTitleWithTicks: string;
       inlineLeadText: string;
       subBullets: string[];
@@ -2806,6 +2859,7 @@ export function extractIntermissionAdjudications(doc: OKFDocument): OkfAdjudicat
           if (rawCellTitle) {
             rawItems.push({
               num: nextSeqNum++,
+              indent: 0,
               rawTitleWithTicks: rawCellTitle,
               inlineLeadText: leadCell,
               subBullets: extraCells,
@@ -2817,19 +2871,26 @@ export function extractIntermissionAdjudications(doc: OKFDocument): OkfAdjudicat
         continue;
       }
 
-      const topNumMatch = line.match(/^ {0,3}(\d+)[.)]\s+\*\*(.+?)\*\*(.*)$/);
-      const topBulletMatch = !topNumMatch
-        ? line.match(/^ {0,3}[-*+]\s+\*\*(.+?)\*\*(.*)$/)
+      const lineIndent = line.match(/^ */)?.[0].length ?? 0;
+      const currentIndent: number | null = current ? current.indent : null;
+      const isNestedUnderCurrent: boolean =
+        currentIndent !== null && lineIndent >= currentIndent + 2;
+      const topNumMatch: RegExpMatchArray | null = !isNestedUnderCurrent
+        ? line.match(/^ {0,3}(\d+)[.)]\s+\*\*(.+?)\*\*(.*)$/)
         : null;
+      const topBulletMatch: RegExpMatchArray | null =
+        !isNestedUnderCurrent && !topNumMatch
+          ? line.match(/^ {0,3}[-*+]\s+\*\*(.+?)\*\*(.*)$/)
+          : null;
       if (topNumMatch || topBulletMatch) {
         if (current) rawItems.push(current);
         const explicitNum = topNumMatch ? parseInt(topNumMatch[1], 10) : nextSeqNum;
         const assignedNum = Math.max(nextSeqNum, explicitNum);
         nextSeqNum = assignedNum + 1;
-        const boldPart = (topNumMatch ? topNumMatch[2] : topBulletMatch![1]).trim();
-        const tailPart = ((topNumMatch ? topNumMatch[3] : topBulletMatch![2]) || '').trim();
-        let rawTitleWithTicks = boldPart.replace(/[:–—-]+\s*$/, '').trim();
-        let remTail = tailPart;
+        const boldPart: string = (topNumMatch ? topNumMatch[2] : topBulletMatch![1]).trim();
+        const tailPart: string = ((topNumMatch ? topNumMatch[3] : topBulletMatch![2]) || '').trim();
+        let rawTitleWithTicks: string = boldPart.replace(/[:–—-]+\s*$/, '').trim();
+        let remTail: string = tailPart;
 
         const leadParen = remTail.match(/^\s*(\([^)\r\n]+\))\s*(.*)$/);
         if (leadParen && !rawTitleWithTicks.endsWith(')')) {
@@ -2840,6 +2901,7 @@ export function extractIntermissionAdjudications(doc: OKFDocument): OkfAdjudicat
 
         current = {
           num: assignedNum,
+          indent: lineIndent,
           rawTitleWithTicks,
           inlineLeadText: remTail,
           subBullets: [],
@@ -2957,9 +3019,22 @@ export function extractIntermissionAdjudications(doc: OKFDocument): OkfAdjudicat
         }
       }
 
+      const b0SwitchIds = effectiveBullets.length > 0 ? extractOrderedFnIds(effectiveBullets[0]) : [];
+      const prefersSourceSwitchOverInteriorCue =
+        !ADJUDICATION_VS_WORD_RE.test(raw.rawTitleWithTicks) &&
+        ((b0SwitchIds.length === 1 && isDeprecatedOrBrokenSource(b0SwitchIds[0])) ||
+          SOURCE_SWITCH_CUE_RE.test(`${cleanTitle} ${effectiveBullets.join(' ')}`));
+      const inConflictSubSection =
+        Boolean(raw.subHeadingText) &&
+        ADJUDICATION_CONFLICT_HEADING_RE.test(raw.subHeadingText!) &&
+        !ADJUDICATION_OPENGAP_ONLY_HEADING_RE.test(raw.subHeadingText!);
+
       const hasConflictCue =
         !titleDeclaresPlaceholderGap &&
+        !prefersSourceSwitchOverInteriorCue &&
         (Boolean(raw.fromTable) ||
+          inConflictSubSection ||
+          ADJUDICATION_CONFLICT_CUE_RE.test(raw.rawTitleWithTicks) ||
           ADJUDICATION_VS_WORD_RE.test(`${raw.rawTitleWithTicks} ${effectiveBullets.join(' ')}`));
       if (
         hasConflictCue &&

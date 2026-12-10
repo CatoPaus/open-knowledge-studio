@@ -4,7 +4,12 @@ import * as path from 'path';
 
 import { isOkfBlank, parseOkfDocument, parseOkfTimestampMs, serializeOkfDocument } from '../okf/index.js';
 
-export type OkfSourceDriftVerdict = 'unchanged' | 'modified' | 'unreachable' | 'skipped';
+export type OkfSourceDriftVerdict =
+  | 'unchanged'
+  | 'modified'
+  | 'restricted'
+  | 'unreachable'
+  | 'skipped';
 
 export interface OkfSourceDriftReference {
   conceptId: string;
@@ -33,6 +38,7 @@ export interface OkfBundleDriftOptions {
   concurrency?: number;
   timeoutMs?: number;
   strict?: boolean;
+  failOnRestricted?: boolean;
   stamp?: boolean;
   maxBytes?: number;
   fetchImpl?: typeof globalThis.fetch;
@@ -45,6 +51,7 @@ export interface OkfBundleDriftReport {
   uniqueSourcesProbed: number;
   unchanged: number;
   modified: number;
+  restricted: number;
   unreachable: number;
   skipped: number;
   stampedConcepts: number;
@@ -316,12 +323,38 @@ export async function checkOkfBundleDrift(
 
       const httpStatus = res.status;
       if (httpStatus >= 400) {
+        if (usedGet && res.body) {
+          try {
+            await res.body.cancel();
+          } catch {
+            // Ignore body cancel
+          }
+        }
+        const isBotWafOrPolicyRestricted =
+          httpStatus === 401 || httpStatus === 403 || httpStatus === 429;
+        const serverHdr = [
+          res.headers.get('server') || '',
+          res.headers.get('cf-mitigated') || '',
+          res.headers.get('cf-ray') ? 'cloudflare' : '',
+          res.headers.get('x-waf-event') || '',
+        ]
+          .filter(Boolean)
+          .join(' ');
+        const wafHint = /cloudflare|akamai|cloudfront|sucuri|imperva|azurefrontdoor|challenge/i.test(
+          serverHdr
+        );
+        const restrictedReason =
+          httpStatus === 429
+            ? 'HTTP 429 (rate-limited during automated probe; verify manually)'
+            : wafHint
+              ? `HTTP ${httpStatus} (automated probe restricted by origin WAF/CDN; verify manually)`
+              : `HTTP ${httpStatus} (automated probe restricted by origin access policy; verify manually)`;
         return {
           resource: bucket.representativeResource,
           probeUrl: bucket.probeUrl,
-          verdict: 'unreachable',
+          verdict: isBotWafOrPolicyRestricted ? 'restricted' : 'unreachable',
           httpStatus,
-          reason: `HTTP ${httpStatus}`,
+          reason: isBotWafOrPolicyRestricted ? restrictedReason : `HTTP ${httpStatus}`,
           ...(bucket.recordedLastModified ? { recordedLastModified: bucket.recordedLastModified } : {}),
           ...(bucket.recordedEtag ? { recordedEtag: bucket.recordedEtag } : {}),
           ...(bucket.recordedSha256 ? { recordedSha256: bucket.recordedSha256 } : {}),
@@ -464,7 +497,14 @@ export async function checkOkfBundleDrift(
         if (!src || typeof src !== 'object' || isOkfBlank(src.resource)) continue;
         const probeUrl = String(src.resource).trim().split('#')[0];
         const hit = resultByProbe.get(probeUrl);
-        if (!hit || hit.verdict === 'unreachable' || hit.verdict === 'skipped') continue;
+        if (
+          !hit ||
+          hit.verdict === 'unreachable' ||
+          hit.verdict === 'restricted' ||
+          hit.verdict === 'skipped'
+        ) {
+          continue;
+        }
         if (hit.liveSha256 && src['x-content-sha256'] !== hit.liveSha256) {
           src['x-content-sha256'] = hit.liveSha256;
           changed = true;
@@ -488,9 +528,13 @@ export async function checkOkfBundleDrift(
   const allItems = [...probedItems, ...skippedItems];
   const unchanged = probedItems.filter((i) => i.verdict === 'unchanged').length;
   const modified = probedItems.filter((i) => i.verdict === 'modified').length;
+  const restricted = probedItems.filter((i) => i.verdict === 'restricted').length;
   const unreachable = probedItems.filter((i) => i.verdict === 'unreachable').length;
   const skipped = skippedItems.length;
-  const passed = unreachable === 0 && (!options?.strict || modified === 0);
+  const passed =
+    unreachable === 0 &&
+    (!options?.strict || modified === 0) &&
+    (!options?.failOnRestricted || restricted === 0);
 
   return {
     bundle: resolvedBundle,
@@ -499,6 +543,7 @@ export async function checkOkfBundleDrift(
     uniqueSourcesProbed: probedItems.length,
     unchanged,
     modified,
+    restricted,
     unreachable,
     skipped,
     stampedConcepts,
@@ -511,7 +556,7 @@ export function formatOkfBundleDrift(report: OkfBundleDriftReport): string {
   const lines: string[] = [];
   lines.push(`=== OKF v0.3 Source Drift & Link-Rot Report (${report.bundle}) ===`);
   lines.push(
-    `Concepts scanned: ${report.conceptsScanned} | Unique HTTP sources probed: ${report.uniqueSourcesProbed} | Unchanged: ${report.unchanged} | Modified: ${report.modified} | Unreachable: ${report.unreachable} | Skipped: ${report.skipped}`
+    `Concepts scanned: ${report.conceptsScanned} | Unique HTTP sources probed: ${report.uniqueSourcesProbed} | Unchanged: ${report.unchanged} | Modified: ${report.modified} | Restricted: ${report.restricted} | Unreachable: ${report.unreachable} | Skipped: ${report.skipped}`
   );
   if (report.stampedConcepts > 0) {
     lines.push(`Stamped provenance digests on ${report.stampedConcepts} concept file(s).`);
@@ -523,7 +568,9 @@ export function formatOkfBundleDrift(report: OkfBundleDriftReport): string {
         ? '[OK]'
         : item.verdict === 'modified'
           ? '[MODIFIED]'
-          : '[UNREACHABLE]';
+          : item.verdict === 'restricted'
+            ? '[RESTRICTED]'
+            : '[UNREACHABLE]';
     const refs = item.referencedBy
       .map((r) => (r.sourceId ? `${r.conceptId}#${r.sourceId}` : r.conceptId))
       .join(', ');

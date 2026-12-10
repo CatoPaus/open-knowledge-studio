@@ -109,12 +109,14 @@ if (
     if (process.argv.includes('--check-drift')) {
       const driftIdx = process.argv.indexOf('--check-drift');
       const strict = process.argv.includes('--strict');
+      const failOnRestricted = process.argv.includes('--fail-on-restricted');
       const stamp = process.argv.includes('--stamp');
       const targetArg = process.argv
         .slice(driftIdx + 1)
         .find((a) => !a.startsWith('--'));
       const report = await checkOkfBundleDrift(targetArg || './workspace/bundle', {
         strict,
+        failOnRestricted,
         stamp,
       });
       if (process.argv.includes('--json')) {

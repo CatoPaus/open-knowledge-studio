@@ -8,7 +8,7 @@ import { DECISIONS_API_URL, DEFAULT_EN_UI_LOCALE, DEFAULT_ICM_LOCALE, GEMINI_4_C
 import { type OkfAdjudicationItem, appendBundleLog, applyIntermissionAdjudications, cleanGroundingLinks, curateOkfSources, decodeHtmlEntities, enrichBareDomainSourceTitle, extractHtmlModifiedFromSnippet, extractHtmlTitleFromSnippet, extractIntermissionAdjudications, extractPdfModifiedFromLatin1, findTrailingRelatedConceptsHeadingIndex, formatSourceUrlMiddleEllipsis, generateSourceSlugId, getCanonicalSourceDedupeKeys, getOkfTrustTier, healOrphanOkfFootnotes, inferSourceMimeTypeFromUrl, injectBidirectionalBundleLinks, inspectReferenceExtractionIntegrity, inspectSourceDomainProvenance, isDynamicClockEchoLastModified, isInternalConceptLinkBullet, isLowSignalGroundingUrl, isMultiRecordArchiveUrl, isOkfBlank, isOkfStale, isOkfStatusCurrent, isPdfBlockedByBrowserCsp, mergeConceptDocuments, mergeStage1PublicGapAddendum, normalizeCanonicalSourceUrl, normalizeHttpMimeType, normalizeOkfActor, normalizeOkfSources, normalizeOkfTags, parseOkfDocument, parseOkfTimestampMs, parsePdfDateToIso, regenerateBundleIndexes, resolveRedirect, sanitizeDominantScriptBpeOutliers, serializeOkfDocument, shouldUpgradeSourceTitle, stripTrailingEmptyCitationSection, stripTrailingPortalViewChrome, syncRunToBundle, transliterateNordicAscii, truncateSlugAtWordBoundary, validateOkfBundle } from '../okf/index.js';
 import { OKF_VIZ_JS, detectIcmDomainMode, detectIcmLanguage, generateBundleVisualization, walkBundleConcepts } from '../viz/index.js';
 import { A2UI_BASIC_CATALOG_ID, A2UI_ICM_CATALOG_ID, A2UI_STUDIO_CSS, A2UI_STUDIO_JS, type A2uiEnvelopeMessage, type A2uiUpdateComponentsMessage, type A2uiUpdateDataModelMessage, DEFAULT_MAX_ARTIFACT_AUDIO_BYTES, cleanChecklistLabel, closeActiveA2uiPingPongListener, extractChecklistGroupsFromMarkdown, extractDiagramsFromMarkdown, generateA2uiSurface, hasAntigravityBrowserCapability, isAllowedA2uiMediaUrl, normalizeStage2ForA2ui, setJsonPointer, startA2uiPingPongListener, syncA2uiToArtifactDir, validateA2uiSurfaceMessages } from '../a2ui/index.js';
-import { checkOkfBundleDrift, checkUpstreamSpecs, computeNormalizedSourceSha256, formatIcmPipelineStatus, getIcmPipelineStatus, getOkfBundleInventory, validateIcmWorkspace } from '../ops/index.js';
+import { checkOkfBundleDrift, checkUpstreamSpecs, computeNormalizedSourceSha256, formatIcmPipelineStatus, formatOkfBundleDrift, getIcmPipelineStatus, getOkfBundleInventory, validateIcmWorkspace } from '../ops/index.js';
 import { type VerifyOkfOptions, buildDefaultVoiceLockPrompt, buildStage2AdjudicationsPreamble, classifyBlockRegisterHeuristic, directSemanticDualVoiceAssignment, enforceSemanticDualVoiceSlotBalance, ensureWorkspaceLocaleConfig, extractAttestedDottedAbbreviations, loadWorkspaceLayers, loadWorkspaceLayersWithDecisionRanking, mergeConsecutiveSpeakerTurns, prepareTextForStudioTts, resolveDownstreamRunId, resolveStage4LanguageCode, resolveStage4VoiceDesignPrompt, runStage1Flow, runStage2Flow, runStage3Flow, runStage4Flow, sanitizeSpokenJson, sanitizeTtsStyleInstruction, segmentStage4DialogueTurns, verifyOkfConcept } from '../pipeline/index.js';
 
 const NB_NO_TEST_LOCALE: Partial<IcmLocalePack> = {
@@ -13617,6 +13617,170 @@ export async function runIcmSelfTests(): Promise<{ passed: number }> {
           normalizedCadastralLine.includes('jamfør Barnehageloven.'),
         `P9.q extracts compound *punkter GFM open-gap tables, eliminates Publisher-First/NSDI false-positive domainMismatch warnings in server+client parity while flagging third-party mirrors, discovers attested dotted abbreviations, and preserves line-final periods on expanded abbreviations (p9qAdj=${JSON.stringify(p9qAdj)}, attested=${JSON.stringify(attestedAbbrs)}, line=${JSON.stringify(normalizedCadastralLine)})`
       );
+    }
+
+    // P9.r: Compound `*hull` open-gap sub-heading + `(motstrid ...)` interior bold value conflict extraction + nested sub-bullet guard, and bot-WAF `HTTP 401/403/429` `restricted` vs dead-link `unreachable` drift classification
+    {
+      const p9rSec7Md = [
+        '---',
+        'type: Regulatory Guide',
+        'title: "Cold Run 15 Section 7 Compound *hull & Motstrid Test"',
+        'description: "Tests ### 7.1 motstrid interior bold options and ### 7.2 verifiseringshull open-gap bullets."',
+        'tags: [intermission, adjudication]',
+        'status: draft',
+        'generated:',
+        '  by: icm-stage1/gemini-4-neon',
+        '  at: 2026-12-10T16:00:00Z',
+        'sources:',
+        '  - id: askoy-ask-barnehage',
+        '    title: "Ask barnehage – Askøy kommune"',
+        '    resource: "https://www.askoy.kommune.no/tjenester/barnehagen/ask-barnehage"',
+        '    x-http-status: 200',
+        '  - id: askoy-ask-barnehage-kontakt',
+        '    title: "Ask barnehage kontakt – Askøy kommune"',
+        '    resource: "https://www.askoy.kommune.no/kontakt/ask-barnehage"',
+        '    x-http-status: 200',
+        '---',
+        '# Cold Run 15 Section 7 Test',
+        '',
+        '### 5.3 Måltider og Nøkkelhull i barnehagen',
+        'Sunn hverdagsmat[^askoy-ask-barnehage].',
+        '',
+        '## 7. Dokumenterte kildeavvik og åpne verifiseringspunkter (Intermission)',
+        '',
+        '### 7.1 Kildeavvik som krever avklaring',
+        '1. **Åpningstid ved Ask barnehage (motstrid mellom to offisielle sider hos Askøy kommune):**',
+        '   - **Tjenestesiden:** Ask barnehages tjenesteside oppgir åpningstid **07:00–16:30**[^askoy-ask-barnehage].',
+        '   - **Kontaktsiden:** Askøy kommunes kontaktside (sist oppdatert 10. november 2026) oppgir åpningstid **07:00–17:00**[^askoy-ask-barnehage-kontakt].',
+        '   - *Avklaringsbehov:* Bekreft faktisk gjeldende åpningstid i årsplan 2026–2027.',
+        '',
+        '### 7.2 Lokale verifiseringshull som ikke kunne bekreftes fra åpne kilder',
+        '- **Godkjenningsstatus og tilsynshistorikk (§§ 15 og 19):** Dato for gjeldende godkjenning etter § 15.',
+        '- **Stedsspesifikke sikkerhetsrutiner på Askvegen 463:**',
+        '  - **Keramikkovn:** Brann- og ventilasjonsrutiner for **keramikkovnen og atelieret**.',
+        '  - **Utflukter:** Tur- og drukningsforebyggende rutiner nær **sjø og skog**.',
+        '',
+        '[^askoy-ask-barnehage]: Ask barnehage – Askøy kommune',
+        '[^askoy-ask-barnehage-kontakt]: Ask barnehage kontakt – Askøy kommune',
+        '',
+      ].join('\n');
+
+      const p9rAdj = extractIntermissionAdjudications(parseOkfDocument(p9rSec7Md));
+
+      // Verify `Nøkkelhull` heading alone never triggers adjudication extraction
+      const nokkelhullOnlyMd = [
+        '---',
+        'type: Regulatory Guide',
+        'title: "Nutrition Guide"',
+        'status: draft',
+        'sources: []',
+        '---',
+        '## 5. Måltider og Nøkkelhull i barnehagen',
+        '- **Grovbrød:** Anbefales til hverdags.',
+      ].join('\n');
+      const nokkelhullAdj = extractIntermissionAdjudications(parseOkfDocument(nokkelhullOnlyMd));
+
+      const tmpP9rDriftDir = fs.mkdtempSync(path.join(os.tmpdir(), 'oks-p9r-drift-'));
+      try {
+        fs.mkdirSync(path.join(tmpP9rDriftDir, 'research'), { recursive: true });
+        const conceptPath = path.join(tmpP9rDriftDir, 'research', 'hms.md');
+        fs.writeFileSync(
+          conceptPath,
+          [
+            '---',
+            'type: Research Concept',
+            'title: "WAF Drift Test"',
+            'status: stable',
+            'generated:',
+            '  by: icm-stage1/gemini-4-neon',
+            '  at: 2026-12-10T16:00:00Z',
+            'sources:',
+            '  - id: live-gov',
+            '    title: "Official Agency Guidance"',
+            '    resource: "https://agency.example.gov/hms"',
+            '    mime_type: "text/html"',
+            '  - id: ks-waf',
+            '    title: "KS Municipal Sector Portal"',
+            '    resource: "https://www.ks.example.no/arbeidsmiljo"',
+            '    mime_type: "text/html"',
+            '  - id: rate-limited',
+            '    title: "Rate Limited Feed"',
+            '    resource: "https://api.example.gov/v1/feed"',
+            '    mime_type: "application/json"',
+            '---',
+            '# WAF Drift Test',
+            'Claims[^live-gov] [^ks-waf] [^rate-limited].',
+            '',
+            '[^live-gov]: Official Agency Guidance',
+            '[^ks-waf]: KS Municipal Sector Portal',
+            '[^rate-limited]: Rate Limited Feed',
+          ].join('\n'),
+          'utf-8'
+        );
+
+        const mockWafFetch: typeof fetch = (async (input: RequestInfo | URL) => {
+          const u = String(input);
+          if (u.includes('agency.example.gov')) {
+            return new Response('<html>Official Guidance</html>', {
+              status: 200,
+              headers: { 'content-type': 'text/html; charset=utf-8' },
+            });
+          }
+          if (u.includes('ks.example.no')) {
+            return new Response('<html>Just a moment...</html>', {
+              status: 403,
+              headers: { 'content-type': 'text/html', server: 'cloudflare', 'cf-mitigated': 'challenge' },
+            });
+          }
+          return new Response('Too Many Requests', {
+            status: 429,
+            headers: { 'retry-after': '30' },
+          });
+        }) as typeof fetch;
+
+        const wafDriftDefault = await checkOkfBundleDrift(tmpP9rDriftDir, {
+          strict: true,
+          stamp: true,
+          fetchImpl: mockWafFetch,
+        });
+        const wafDriftFailRestricted = await checkOkfBundleDrift(tmpP9rDriftDir, {
+          strict: true,
+          failOnRestricted: true,
+          fetchImpl: mockWafFetch,
+        });
+        const wafDriftFmt = formatOkfBundleDrift(wafDriftDefault);
+        const stampedDoc = parseOkfDocument(fs.readFileSync(conceptPath, 'utf-8'));
+        const stampedLive = (stampedDoc.frontmatter.sources || []).find((s) => s.id === 'live-gov');
+        const stampedWaf = (stampedDoc.frontmatter.sources || []).find((s) => s.id === 'ks-waf');
+
+        assert(
+          p9rAdj.length === 3 &&
+            p9rAdj[0]?.kind === 'select-value' &&
+            p9rAdj[0]?.options?.length === 2 &&
+            p9rAdj[0]?.options?.[0]?.value === '07:00–16:30' &&
+            JSON.stringify(p9rAdj[0]?.options?.[0]?.sourceIds) === JSON.stringify(['askoy-ask-barnehage']) &&
+            p9rAdj[0]?.options?.[1]?.value === '07:00–17:00' &&
+            JSON.stringify(p9rAdj[0]?.options?.[1]?.sourceIds) === JSON.stringify(['askoy-ask-barnehage-kontakt']) &&
+            p9rAdj[1]?.kind === 'open-gap' &&
+            p9rAdj[2]?.kind === 'open-gap' &&
+            p9rAdj[2]?.summary?.includes('Keramikkovn:') &&
+            p9rAdj[2]?.summary?.includes('Utflukter:') &&
+            nokkelhullAdj.length === 0 &&
+            wafDriftDefault.passed === true &&
+            wafDriftDefault.unchanged === 1 &&
+            wafDriftDefault.restricted === 2 &&
+            wafDriftDefault.unreachable === 0 &&
+            wafDriftFailRestricted.passed === false &&
+            wafDriftFmt.includes('Restricted: 2') &&
+            wafDriftFmt.includes('[RESTRICTED]') &&
+            wafDriftFmt.includes('WAF/CDN') &&
+            Boolean(stampedLive?.['x-content-sha256']) &&
+            stampedWaf?.['x-content-sha256'] === undefined,
+          `P9.r extracts compound *hull open-gap sub-sections (preserving nested **Sub-label:** sub-bullets and ignoring Nøkkelhull), extracts (motstrid ...) interior bold select-value options, and separates HTTP 401/403/429 restricted responses from dead links in checkOkfBundleDrift (p9rAdj=${JSON.stringify(p9rAdj)}, wafDrift=${JSON.stringify(wafDriftDefault)})`
+        );
+      } finally {
+        fs.rmSync(tmpP9rDriftDir, { recursive: true, force: true });
+      }
     }
   }
 
