@@ -1,0 +1,31 @@
+cff-version: 1.2.0
+title: "Open Knowledge Studio"
+message: "If you use Open Knowledge Studio or build upon this template in your research, courses, publications, or derivative projects, please cite it using the metadata from this file."
+type: software
+authors:
+  - given-names: "Cato Paus"
+    family-names: "Skrede"
+    alias: "CatoPaus"
+    website: "https://github.com/CatoPaus"
+repository-code: "https://github.com/CatoPaus/open-knowledge-studio"
+url: "https://github.com/CatoPaus/open-knowledge-studio"
+abstract: "Zero-dependency grounded research, compounding OKF v0.3 knowledge graph, and interactive A2UI v1.0 surface engine built on the Interpretable Context Methodology (ICM)."
+keywords:
+  - "interpretable-context-methodology"
+  - "open-knowledge-format"
+  - "a2ui"
+  - "grounded-research"
+  - "knowledge-graph"
+  - "gemini"
+license: MIT
+version: "2.0.0"
+date-released: "2026-12-05"
+references:
+  - type: article
+    title: "Interpretable Context Methodology"
+    authors:
+      - given-names: "Jake"
+        family-names: "Van Clief"
+    year: 2026
+    url: "https://arxiv.org/abs/2603.16021"
+    repository-code: "https://github.com/RinDig/Interpretable-Context-Methodology"

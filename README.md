@@ -1,0 +1,355 @@
+# Open Knowledge Studio (`ICM` · `OKF v0.3` · `A2UI v1.0`)
+
+**Open Knowledge Studio** (`open-knowledge-studio`) is a zero-dependency grounded research, compounding knowledge graph, and interactive surface engine built in TypeScript and Node.js. It unites three open architectural pillars on top of the **Google AI Interactions & Decisions APIs (`/v1beta/interactions` · `/v1beta/decisions`)** and the **Google Gemini 4 Tier Architecture (`gemini-4-hydrogen` · `gemini-4-neon` · `gemini-4-carbon` + `gemini-decision-1`)**—with **zero runtime `npm` dependencies** and **zero external AI orchestration framework bloat**:
+
+1. **Interpretable Context Methodology (`ICM` — [`RinDig/Interpretable-Context-Methodology`](https://github.com/RinDig/Interpretable-Context-Methodology), Jake Van Clief, [`arXiv:2603.16021`](https://arxiv.org/abs/2603.16021)):** A declarative, filesystem-first 4-stage pipeline architecture (`01_research` → `02_script` → `03_visuals` → `04_audio`) where every context layer (`Layers 0–4`), assembled input prompt (`prompt_assembled.md`), reasoning/search trace (`thinking_trace.md`), zero-output-token System-1 decision log (`decision_trace.json`), and handoff artifact lives as plain Markdown, JSON, JPEG/PNG, or WAV on disk, paired with zero-token pipeline status inspection (`npm run cli:status`).
+2. **Open Knowledge Format (`OKF v0.3` — [`open-knowledge-format/open-knowledge-format`](https://github.com/open-knowledge-format/open-knowledge-format)):** Dual-axis primary-registry & cadastral Open-Data reference hydration (`bundle/references/`), grounded provenance (`retrieved_at`, HTTP/HTML/PDF `last_modified`, `CSP: object-src 'none'` inline-viewer detection), structural domain-mismatch auditing, autonomous Turn-2 public evidence-gap resolution (`system_input`), interactive Intermission conflict adjudication (`x-adjudications` via `cli:verify` at `<50ms` / `0` tokens), current-only `trust_tier` gating (`unverified` → `machine-confirmed` → `human-reviewed`), and a compounding multi-concept knowledge graph (`viz.html`).
+3. **Agent-to-UI (`A2UI v1.0` — [`google/A2UI`](https://github.com/google/A2UI)) & Interactive Co-Architect Studio:** Compiles verified artifacts into declarative RFC 6901 JSON Pointer surfaces (`a2ui_surface.json` / `.jsonl` using `@path`, `@call`, and multi-catalog `@catalogId` bindings) and a self-contained, zero-CDN offline Studio (`a2ui.html`) featuring Stage-1 Intermission source curation & conflict cards with reactive loopback wakeup (`cli:ping-pong`), on-the-fly any-language UI & prosody localization (`_config/locale.json`), visual-QA-verified `16:9` editorial illustrations, locked single/dual-voice studio narration, interactive checklists, case simulators, quizzes, and live knowledge graphs.
+
+```mermaid
+flowchart LR
+  OD["Dual-Axis Open Data<br/>bundle/references/*.md"] --> S1["Stage 1: 01_research<br/>neon / carbon + Search"]
+  S1 --> GR["Turn-2 Gap Resolver<br/>decision-1 + system_input"]
+  GR --> INT["Intermission Studio<br/>cli:ping-pong + cli:verify"]
+  INT --> S2["Stage 2: 02_script<br/>Sealed JSON Synthesis"]
+  S2 --> S3["Stage 3: 03_visuals<br/>nano-banana-3 + Visual QA"]
+  S2 --> S4["Stage 4: 04_audio<br/>Voice Director + Voice Lock"]
+  S3 --> UI["A2UI v1.0 Offline Studio<br/>a2ui.html + viz.html"]
+  S4 --> UI
+```
+
+---
+
+## Core Philosophy & Vision
+
+This setup is a **filesystem-first, human-in-the-loop intelligence and production workbench** built on the **Interpretable Context Methodology (ICM)** rather than a black-box multi-agent framework:
+
+### 1. The Filesystem *Is* the State Machine & Trace Log (ICM Layers 0–4)
+Instead of trapping intermediate agent state inside in-memory framework closures or external telemetry daemons, every boundary in the pipeline is a **numbered folder and an inspectable file on disk** under `workspace/runs/<runId>/`:
+* **Layer 0 & 1 (`workspace/GEMINI.md` + `workspace/CONTEXT.md`):** Global epistemic rules (strict fact-grounding, automatic language matching) and pipeline awareness injected into every stage.
+* **Layer 2 (`prompts/01_research.md`, `prompts/02_script.md`):** Strict stage contracts and schemas parsed directly from Markdown files on disk.
+* **Layer 3 (`workspace/_config/voice_guide.md`):** Reusable domain/style rules decoupled from the prompt logic.
+* **Layer 4 (`research_summary.md`, `script_draft.json`):** Concrete artifacts that act as the *only* handoff between stages, paired with the exact assembled input prompt (`input/prompt_assembled.md`) and reasoning trace (`output/thinking_trace.md`) in every stage folder.
+
+### 2. Dynamic System-1 -> System-2 Cognitive Allocation (`gemini-decision-1` + Gemini 4 Trio)
+Instead of hardcoding one expensive frontier model across every task, stage contracts declare `model: auto` and `thinkingLevel: auto` with an optional `minTier` safety floor (`light | standard | deep`), letting **`gemini-decision-1`** (`POST /v1beta/decisions`, `0` output tokens, logged per stage in `decision_trace.json`) route and audit every stage across the Gemini 4 family:
+* **System-1 Decision Router, Gap Scorer, Visual QA & Voice Director (`gemini-decision-1` — `0` output tokens):** Evaluates `noul`, `choice`, and `score` checkpoints across 6 pipeline gates: **(1)** Stage 1/2 compute-tier & web-search routing, **(2)** `>6` reference bundle relevance ranking, **(3)** Stage 1 `open-gap` public-solvability scoring (`01_research_gap_solvability`), **(4)** post-Stage-1 superseded-source & authority-tier provenance auditing (`01_research_provenance_audit`), **(5)** Stage 3 multimodal embedded-text & pseudo-text scribble QA (`03_visuals_qa_*`), and **(6)** Stage 4 semantic dual-voice speaker-register routing (`04_audio_voice_director`)—with provider-abstract `OKS_DECISION_PROVIDER=google|jev|openai|auto` support and automatic `gemini-4-hydrogen` `LOW` fallback.
+* **Stage 1 (`01_research` — `minTier: standard` -> `gemini-4-neon` or `gemini-4-carbon` + Google Search + Turn-2 `system_input` Gap Resolver):** Scales dynamically from `gemini-4-neon` to `gemini-4-carbon` (`HIGH` thinking, `65,536` output budget) with byte-accurate inline citation weaving (`cleanGroundingLinks`), then automatically runs a targeted Turn-2 `system_input` (`previous_interaction_id`) grounded search pass to resolve publicly verifiable institutional/platform gaps before Intermission while auto-deferring strictly internal site items (`status: "check-later"`).
+* **Stage 2 (`02_script` — `minTier: light` -> `gemini-4-hydrogen` / `neon` / `carbon` + zero web access):** Operates in a sealed sandbox (`MEDIUM` thinking auto-cap for deterministic structured JSON within the `65,536` streaming ceiling) using *only* the verified Stage 1 artifact, persisted `x-adjudications` decisions, and Layer 3 `voice_guide.md`—and supports `/v1beta/interactions` **`system_input`** (`mid-conversation-instructions` + `added_tools` / `removed_tools`) for stateful multi-turn refinement.
+
+### 3. Frictionless Human-in-the-Loop Iteration
+Because every run lives in plain Markdown and JSON files on disk (`workspace/runs/<runId>/`), you can:
+1. Preview the assembled 5-layer prompt at zero token cost (`--dry-run`) and run deep Stage 1 research once (`npm run cli:stage1`).
+2. Curate and verify `research_summary.md` at `<50ms` and zero LLM token cost (`npm run cli:verify`) or refine `voice_guide.md` on disk.
+3. Re-run Stage 2 (or downstream stages) standalone in seconds (`npm run cli:stage2 -- <runId>`) without re-running or paying for Stage 1 research again.
+
+### 4. Declarative A2UI v1.0 Studio Out-of-the-Box + Optional Bespoke Domain UI
+* **Zero-CDN A2UI Studio & OKF Graph Compiler (`src/a2ui/` & `src/viz/`):** Every Stage 1 and Stage 2 run automatically compiles declarative **A2UI v1.0** surface artifacts (`a2ui_surface.json` / `.jsonl`) and self-contained, offline-capable HTML apps (`a2ui.html` and `workspace/bundle/viz.html`) with built-in GFM Markdown, interactive SVG + Cytoscape knowledge graphs, 1-click source curation, and multi-run switching—at **`0` runtime npm dependencies**.
+* **Optional Bespoke UI in Phase 5:** Because the engine (`bin/oks.mjs` + `src/`) ships zero framework bloat, once your pipeline stages (`01_research`, `02_script`, `03_...`, `04_...`) and real verified artifacts exist on disk, you can keep the built-in A2UI Studio / headless CLI pipeline or have the **Co-Architect** (`GEMINI.md` & `.agents/skills/icm-co-architect/SKILL.md`) generate a bespoke domain web app tailored to your exact schema.
+
+---
+
+## Using as an Upstream Base / Template Repository
+
+This repository is designed to serve as an **untouched upstream base template** (`CatoPaus/open-knowledge-studio`) for specialized downstream projects (e.g., `oks-course-studio`, `oks-legal-review`, `oks-podcast-studio`, `oks-equity-research`). Runtime outputs (`workspace/runs/`, `.cache/`) are excluded via `.gitignore` so the base repository remains clean.
+
+### Starting a New Specialized Project
+
+> **Important — Name Your Project Folder After Your Target Domain:**
+> When you clone this template (`git clone https://github.com/CatoPaus/open-knowledge-studio.git <project-folder-name>`), the **Antigravity 2.0 Co-Architect** automatically reads your project directory name at `SessionStart` (via `.agents/hooks.json`) and uses it as an immediate semantic signal to pre-populate domain-specific recommendations and multiple-choice options during setup.
+> * Example: Naming your folder `oks-course-studio` or `course-studio` automatically steers the Co-Architect's first interactive question and `(Recommended)` options toward online course creation.
+> * Example: Naming your folder `podcast-studio`, `legal-review`, or `competitor-intel` automatically tailors its Layer 0–3, Stage 1–4, and Phase 5 UI recommendations to those domains.
+
+```bash
+# 1. Clone this base template repository into a domain-named project directory
+git clone https://github.com/CatoPaus/open-knowledge-studio.git oks-course-studio
+cd oks-course-studio
+
+# 2. Rename 'origin' to 'upstream' (so 'upstream' always points to the untouched base template)
+git remote rename origin upstream
+
+# 3. Point 'origin' to your new specialized GitHub repository and push
+git remote add origin https://github.com/CatoPaus/oks-course-studio.git
+git push -u origin main
+
+# 4. Configure your Gemini API key (runs natively on Node.js v22.15+ / v24+ with zero npm install;
+#    optionally run `npm install` for local `tsc --noEmit` IDE/typecheck tooling)
+echo 'GEMINI_API_KEY="your-gemini-api-key"' > .env.local
+```
+
+### Pulling Future Engine Upgrades into Specialized Projects
+```bash
+git fetch upstream
+git checkout upstream/main -- bin/ src/ specification/
+```
+
+---
+
+## Model, Decision Router & Mid-Conversation Instruction Architecture (`gemini-4` + `gemini-decision-1`)
+
+All legacy text models (`gemini-2.5-*`, `gemini-3.5-pro/flash`, etc.) and deprecated sampling parameters (`temperature`, `topP`, `topK`) have been replaced by dynamic **Gemini 4 Tier Routing** (`model: auto` + `thinkingLevel: auto`), **`gemini-decision-1`** zero-output-token scoring (`POST /v1beta/decisions`), and **`system_input`** mid-conversation instructions (`POST /v1beta/interactions`):
+
+| Pipeline Stage / Runner | Model & Thinking Tier | `maxOutputTokens` | Context Window | Rationale |
+| :--- | :--- | :--- | :--- | :--- |
+| **System-1 Cognitive Router & QA** (`decisions.ts`) | `gemini-decision-1` (`noul`, `choice`, `score`) | `0` *(score-only)* | `1,048,576` | Zero-output-token compute-tier routing, `>6` reference ranking, Stage 1 gap-solvability scoring, provenance QA, Stage 3 visual scribble QA (`>= 0.65`), and Stage 4 dual-voice register assignment (`decision_trace.json`). |
+| **Stage 1: Grounded Research + Gap Resolver** (`prompts/01_research.md`) | `model: auto` (`minTier: standard` -> `gemini-4-neon` or `gemini-4-carbon` `HIGH`) | `65536` *(max streaming)* | `1,048,576` | Google Search grounding with verbatim citations + Turn-2 `system_input` (`previous_interaction_id`) public gap auto-resolution and on-the-fly non-English `_config/locale.json` synthesis (`gemini-4-hydrogen`). |
+| **Stage 2+: Structured Synthesis** (`prompts/02_script.md`) | `model: auto` (`minTier: light` -> `gemini-4-hydrogen` / `neon` / `carbon`) | `65536` *(max streaming)* | `1,048,576` | Matches reasoning tier to schema density (`MEDIUM` auto-cap for JSON synthesis), propagates resolved Intermission `x-adjudications` & `check-later` verification items, and supports multi-turn `system_input` steering. |
+| **Multimodal Stages** (`03_visuals.md`, `04_audio.md`) | `gemini-nano-banana-3` (`16:9` visuals)<br>`gemini-3.8-flash-tts` + `/v1beta/voices` (`24 kHz` WAV) | N/A | `131,072` | Text/scribble-free editorial illustrations with `gemini-decision-1` multimodal QA + semantic dual-voice narration with `/v1beta/voices` persona locking (`voice_locks.json`) or pluggable `ttsProvider: "http"` Open-TTS. |
+
+### Token Limits & 1M Context Window Reference (`gemini-4-hydrogen` · `neon` · `carbon`)
+* **Unified 1M Context Window (`1,048,576` tokens):** Shared across **Input + Thinking + Output**. Any stage can ingest up to ~1M tokens of source documents, transcripts, or prior-stage artifacts without code changes.
+* **Thinking Levels per Model:** `gemini-4-hydrogen` and `gemini-4-neon` support `LOW`, `MEDIUM`, `HIGH`, and `XHIGH`; `gemini-4-carbon` supports `LOW`, `MEDIUM`, and `HIGH` (`clampThinkingLevelForModel` automatically clamps `XHIGH` -> `HIGH` on `carbon`).
+* **Standard / Streaming Output Ceiling (`65,536` tokens):** When using standard synchronous or SSE streaming requests (`background: false` on `/v1beta/interactions`), `max_output_tokens` caps combined thinking + output at **`65,536` tokens (64K)** per turn (setting `> 65536` without background mode returns HTTP `400`).
+* **Long Decode (`> 65,536` up to `1,048,576` output tokens):** When a single turn needs more than 64K output tokens, Gemini 4 supports **Long Decode** on `/v1beta/interactions` via `background: true` (`262,144` to `1,048,576 - inputTokens`).
+
+---
+
+## Key Architectural & Reliability Features
+
+1. **Full 5-Layer ICM Context Injection & Self-Documenting Stage Folders**
+   * **Layer 0 (`workspace/GEMINI.md`):** Global identity, epistemic rigor, automatic language alignment, and Markdown citation rules.
+   * **Layer 1 (`workspace/CONTEXT.md`):** Workspace pipeline routing and stage boundary awareness.
+   * **Layer 2 (`prompts/01_research.md` & `prompts/02_script.md`):** Markdown stage contracts (YAML frontmatter + template) parsed directly by `loadStagePromptContract()` and `parseFrontmatterOutputSchema()` in `src/interactions/contracts.ts` (supporting flat scalars, scalar arrays like `string[]`, nested object arrays like `slides(array):`, and inline JSON Schema).
+   * **Layer 3 (`workspace/_config/voice_guide.md`):** Global voice and pacing rules.
+   * **Layer 4 (`workspace/runs/<runId>/stages/...`):** Every stage persists its exact assembled input prompt (`input/prompt_assembled.md`), its full reasoning & search trace (`output/thinking_trace.md`), and its final output artifact (`output/research_summary.md`, `output/script_draft.json`), plus token/latency telemetry in `workspace/runs/<runId>/meta.json`.
+2. **Direct Interactions API SSE Streaming, `system_input` Steering & Cross-Tier Fallback (`streamGemini4Interaction`)**
+   * Both Stage 1 and Stage 2 execute directly over native Node.js `fetch` SSE streaming (`stream: true` on `https://generativelanguage.googleapis.com/v1beta/interactions`), preventing 300-second `headersTimeout` disconnects during deep `HIGH`-thinking + Google Search turns, and supporting `system_input` (`mid-conversation-instructions`) with `added_tools` / `removed_tools` when `previousInteractionId` is supplied.
+   * Built-in `executeWithRetryAndFallback` automatically retries transient network/503/429 errors, lowers thinking levels (`XHIGH` -> `HIGH` -> `MEDIUM`), and cascades across Gemini 4 tiers (`carbon` -> `neon` -> `hydrogen`) if a model tier is throttled.
+3. **Sub-Second Grounding Provenance, Autonomous Gap Resolution & Zero-Token Intermission Adjudication (`src/okf/`)**
+   * **Dual-Axis Open-Data & Cadastral Reference Hydration (`bundle/references/*.md`):** Pre-flight checks both **Axis 1** normative/statutory registries (`robots.txt` + bulk OpenAPI archives) and **Axis 2** legal-entity hierarchies (`sub-unit -> parent unit -> legal owner`), `OGC WFS 2.0` (`CRS:84`) parcel building footprints/points, and LiDAR `DTM`/`DSM` (`DSM − DTM` roof-height) feeds, distilling verified `type: Reference` files (`machine-confirmed`) into Stage 1 Layer 2 context with strict sentence/table boundary checks (`X-OKS-W01` / `X-OKS-W02`).
+   * **Redirect & Provenance Engine (`resolveRedirect` & `cleanGroundingLinks`):** Resolves `vertexaisearch.cloud.google.com/grounding-api-redirect/...` `302 Location` headers in ~0.5s, captures HTTP/HTML/PDF `last_modified` + `retrieved_at` UTC timestamps, flags `CSP: object-src 'none'` inline-blocked PDFs (`cspBlockedSourceIds` in `meta.json`), and weaves `url_citation` byte offsets inline as `[^id]` footnotes.
+   * **Turn-2 Public Gap Auto-Resolver & Collapsible Intermission Cards (`extractIntermissionAdjudications` & `mergeStage1PublicGapAddendum`):** Automatically resolves publicly verifiable institutional/platform gaps via `gemini-decision-1` + Turn-2 `system_input` search (`<!-- okf:gap-addendum-start -->`), extracts `select-value` source conflicts (from numbered/bulleted lists and GFM tables) and `source-switch` upgrades as 1-click Intermission Studio cards, groups remaining internal site items in a collapsed `Check later` drawer, and persists human decisions into `x-adjudications` at `<50ms` and `0` LLM tokens (`cli:verify --resolve / --defer / --note`).
+   * **On-the-Fly Multilingual Localization, Multimodal Visual QA & Locked Dual-Voice Prosody (`locale.ts` & `stages-multimodal.ts`):** Automatically synthesizes `workspace/_config/locale.json` (`140+` UI strings, localized TTS prosody rules, regional `voicePersonas`, and inland/coastal-aware `visualContext`) for any non-English BCP-47 locale; gates Stage 3 illustrations with `gemini-decision-1` multimodal scribble QA (`visualQa: true`); and locks native regional voices via `POST /v1beta/voices` (`voice_locks.json`) with semantic dual-speaker direction.
+4. **Built-In Antigravity 2.0 ICM Co-Architect (`GEMINI.md` & `.agents/`)**
+   * **Root `GEMINI.md`:** Configures the main Antigravity 2.0 agent as an interactive **ICM Co-Architect** that guides project customization one question and one stage at a time, audits filesystem traces (`meta.json`, `input/prompt_assembled.md`, `output/thinking_trace.md`), and builds a bespoke Domain Web Studio in Phase 5 after real run artifacts exist on disk.
+   * **Lifecycle Hooks (`.agents/hooks.json` & `.agents/scripts/icm-hooks.mjs`):** Automatically injects the project folder domain signal and latest run status at `SessionStart`, and enforces a `PreToolUse` guardrail blocking legacy models or deprecated sampling parameters (`temperature`, `topP`, `topK`).
+   * **Interactive Playbook Skill (`.agents/skills/icm-co-architect/SKILL.md`):** 5-phase runbook covering Layer 0/1 setup, Stage 1 verification, Stage 2 synthesis, Stage 3/4 multimodal expansion, and Phase 5 custom Domain Web Studio creation.
+
+---
+
+## Directory Architecture
+
+The workspace layout maps abstract context layers directly to disk directories:
+
+```
+.
+├── .gitattributes               # Enforces clean LF line endings across Windows, macOS, and Linux
+├── CITATION.cff                 # Citation File Format (CFF v1.2.0) metadata (GitHub "Cite this repository")
+├── LICENSE                      # MIT License
+├── GEMINI.md                    # Antigravity 2.0 Main Agent Rules (ICM Co-Architect)
+├── SPEC.md                      # Open Knowledge Format (OKF v0.3) Upstream Specification
+├── bin/
+│   └── oks.mjs                  # Zero-node_modules Node.js v22.15+/v24+ TypeScript CLI Launcher
+├── specification/               # Vendored A2UI v1.0 Schemas, Catalogs & 3-Pillar Upstream Lock
+│   ├── STANDARDS_AND_REFERENCES.md # Normative ISO/RFC/W3C/IANA standards & provenance registry map
+│   ├── UPSTREAM_LOCK.json       # Pinned ICM, OKF v0.3 & A2UI v1.0 upstream commits & versions
+│   ├── versions.json            # Official A2UI protocol version registry
+│   └── v1_0/                    # A2UI v1.0 Protocol Spec (docs/a2ui_protocol.md), Schemas & Catalogs
+├── .agents/                     # Antigravity 2.0 Workspace Customizations
+│   ├── hooks.json               # SessionStart context injector & PreToolUse Gemini 4 guardrail
+│   ├── scripts/
+│   │   └── icm-hooks.mjs        # Cross-platform Node.js hook handler
+│   └── skills/
+│       └── icm-co-architect/
+│           ├── SKILL.md         # Interactive 5-phase specialization & custom UI playbook
+│           └── references/      # Progressive-disclosure Open-Data, Stage 2–4 & Phase 5 guides
+├── package.json                 # Zero runtime dependencies (dev-only typescript & @types/node)
+├── tsconfig.json
+├── src/                         # Modular Zero-Dependency ICM + OKF v0.3 + A2UI v1.0 Engine
+│   ├── CONTEXT.md               # Progressive-disclosure engine routing map & strict topological DAG
+│   ├── index.ts                 # Public barrel re-exports + headless CLI flag dispatcher
+│   ├── interactions/            # Google AI /v1beta/{interactions,decisions,voices} clients, YAML contracts & WAV codecs
+│   ├── okf/                     # OKF v0.3 YAML parser/serializer, provenance, grounding & bundle sync
+│   ├── viz/                     # Cytoscape.js bundle graph compiler + standalone client/viz.{css,js}
+│   ├── a2ui/                    # A2UI v1.0 compiler, RFC 6901 pointers, Ping-Pong & client/studio.{css,js}
+│   ├── ops/                     # 3-pillar upstream spec:check & zero-token cli:status dashboard
+│   ├── pipeline/                # 5-layer context loader, bilingual prosody & Stage 1–4 runners
+│   └── tests/                   # Lazy-loaded zero-token self-test suite (--test)
+├── prompts/                     # Layer 2: Stage Contracts (Markdown + YAML frontmatter)
+│   ├── 01_research.md           # Stage 1 contract (model: auto, minTier: standard, thinkingLevel: auto)
+│   └── 02_script.md             # Stage 2 contract (model: auto, minTier: light, thinkingLevel: auto)
+└── workspace/                   # Scoped Workspace Sandbox
+    ├── GEMINI.md                # Layer 0: Global Identity Guide (OKF v0.3 Provenance)
+    ├── CONTEXT.md               # Layer 1: Workspace Route Context
+    ├── _config/                 # Layer 3: Global Voice, Locale & Voice-Lock Configuration
+    │   ├── voice_guide.md       # Global brand voice & 1:1 read-along pacing rules
+    │   ├── locale.json          # Auto-synthesized non-English UI, TTS prosody & visualContext pack
+    │   └── voice_locks.json     # Cached /v1beta/voices locked regional studio voice IDs
+    ├── bundle/                  # Layer 3: Persistent OKF v0.3 Knowledge Bundle (Git-Tracked)
+    │   ├── index.md             # Progressive disclosure directory listing (okf_version: "0.3")
+    │   ├── log.md               # Chronological audit log (## YYYY-MM-DD)
+    │   ├── viz.html             # Self-contained Cytoscape.js + Marked graph explorer (--viz)
+    │   ├── a2ui.html            # Latest multi-run A2UI v1.0 offline Studio mirror
+    │   ├── references/          # Pre-synced Axis 1/2 Open-Data OKF Reference files (<slug>.md)
+    │   └── research/            # Promoted OKF v0.3 concept documents (<concept>.md)
+    └── runs/                    # Per-run isolated stage execution directories
+        └── <runId>/
+            ├── meta.json        # Stage 1–4 token/latency/search, gapResolution, visualQa & OKF telemetry
+            ├── a2ui.html        # Self-contained A2UI v1.0 offline Studio for this run
+            └── stages/
+                ├── 01_research/ # prompt_assembled.md, thinking_trace.md, decision_trace.json, research_summary.md
+                ├── 02_script/   # prompt_assembled.md, thinking_trace.md, decision_trace.json, script_draft.json, a2ui_surface.json
+                ├── 03_visuals/  # prompt_assembled.md, decision_trace.json, visuals_manifest.json, *.jpg/*.png
+                └── 04_audio/    # prompt_assembled.md, decision_trace.json, audio_manifest.json, *.wav
+```
+
+---
+
+## Setup & Installation
+
+### 1. Prerequisites
+Ensure you have **Node.js v22.15+ / v24+** installed (native TypeScript type-stripping, `node:module` `registerHooks`, `fetch` SSE streaming, and `--env-file-if-exists` support — zero `node_modules` required at runtime).
+
+### 2. Optional Typechecking Dependencies
+`bin/oks.mjs` executes `src/index.ts` directly with zero `npm install`; install dev-only `typescript` and `@types/node` if you want local `npm test` / `npm run typecheck` (`tsc --noEmit`) verification:
+```bash
+npm install
+```
+
+### 3. API Keys & Optional Tier-Router Overrides
+Create a `.env.local` file at the root of the project containing your Gemini API key (plus optional overrides if customizing decision/model tiers):
+```env
+GEMINI_API_KEY="your-gemini-api-key"
+# Optional overrides (defaults shown):
+# OKS_DECISION_PROVIDER="auto"        # google | jev | openai | auto
+# OKS_MODEL_LIGHT="gemini-4-hydrogen"
+# OKS_MODEL_STANDARD="gemini-4-neon"
+# OKS_MODEL_DEEP="gemini-4-carbon"
+```
+
+---
+
+## Running the ICM + OKF v0.3 + A2UI v1.0 Pipeline (`cli:status`, `cli:validate`, `cli:validate-icm`, `cli:inventory`, `cli:drift`, `cli:stage1`, `cli:ping-pong`, `cli:verify`, `cli:stage2`, `cli:viz`, `cli:a2ui`, `spec:check`, `cli`, `--dry-run`)
+
+Because the ICM state lives in plain Markdown and JSON files on disk (`workspace/runs/<runId>/` and `workspace/bundle/`) and `bin/oks.mjs` + `src/` use pure cross-platform Node.js with zero external dependencies, you can run every stage standalone from any Windows, macOS, or Linux terminal, SSH session, Docker container, or cron job:
+
+1. **Inspect current pipeline, 5-layer ICM contracts, OKF v0.3 bundle conformance, inventory, and live source drift at zero token cost (`cli:status`, `cli:validate`, `cli:validate-icm`, `cli:inventory`, `cli:drift`):**
+   ```bash
+   npm run cli:status
+   npm run cli:validate -- --strict
+   npm run cli:validate-icm -- --strict
+   npm run cli:inventory
+   npm run cli:drift -- --stamp
+   ```
+   *(Scans `workspace/bundle/`, `workspace/runs/`, and `prompts/`, prints an ASCII pipeline flow dashboard `[01_research] ---> [OKF Gate] ---> [02_script] ---> [A2UI v1.0]`, validates strict OKF v0.3 bundle conformance and 5-layer ICM stage contracts, summarizes concept/tag/domain inventory and cross-concept source overlap, and probes live HTTP sources for link rot or content drift via `ETag`/`Last-Modified`/`SHA-256`; pass `-- --json` for machine-readable JSON.)*
+2. **Preview the assembled 5-layer prompt and Interactions API request at zero token cost (`--dry-run`):**
+   ```bash
+   npm run cli:stage1 -- --dry-run "Cloud Native Architecture in 2026"
+   ```
+   *(Writes `workspace/runs/_dry_run/stages/01_research/input/prompt_assembled.md` and prints the exact HTTP request headers and body with credentials redacted.)*
+3. **Run Stage 1 only (recommended when testing/tuning `01_research.md` before Stage 2):**
+   ```bash
+   npm run cli:stage1 -- "Cloud Native Architecture in 2026"
+   ```
+   *(Stops at the Human-in-the-Loop Intermission gate after writing `input/prompt_assembled.md`, `output/thinking_trace.md`, `output/research_summary.md` with OKF v0.3 frontmatter + `[^id]` footnotes, syncing to `workspace/bundle/`, and logging token + OKF telemetry to `meta.json`.)*
+4. **Curate sources & adjudicate conflicts at Intermission (`cli:verify` & `cli:ping-pong`):**
+   ```bash
+   npm run cli:ping-pong -- <runId>
+   npm run cli:verify -- <runId> --by human:reviewer
+   # Optional <50ms zero-token citation curation & conflict/gap adjudication:
+   # npm run cli:verify -- <runId> --replace-source old-id=https://example.gov/statute --reject-source weak-id --add-source "https://example.gov/guide|Official Guide" --resolve "1=07:00-17:00" --defer item-3-local-plan --note "item-3-local-plan=Confirm onsite" --by human:reviewer
+   ```
+   *(Listens for interactive Studio **`🚀 Approve & Send to AGY`** Ping-Pong sign-off or curates citations and conflict/gap adjudications directly on disk, persisting `x-adjudications`, stamping `verified: [{ by: "human:reviewer", at: "..." }]` and `status: stable`, and upgrading `trust_tier` to `human-reviewed` across both `research_summary.md` and `workspace/bundle/`.)*
+5. **Run or re-run Stage 2 standalone after reviewing/verifying Stage 1 (supports `--dry-run`, `--verify`, and `--a2ui`):**
+   ```bash
+   npm run cli:stage2 -- --dry-run <runId>
+   npm run cli:stage2 -- <runId>
+   ```
+6. **Generate the zero-dependency interactive OKF Knowledge Graph Explorer (`cli:viz`):**
+   ```bash
+   npm run cli:viz
+   ```
+   *(Walks `workspace/bundle/` and writes a self-contained single-file `workspace/bundle/viz.html` with Cytoscape.js force-directed graph, trust-tier & staleness badges, and bidirectional backlinks.)*
+7. **Compile the Declarative A2UI v1.0 Surface & Bi-Directional Studio (`cli:a2ui`):**
+   ```bash
+   npm run cli:a2ui -- <runId>
+   ```
+   *(Compiles the run's Stage 1 OKF v0.3 Markdown, Stage 2 JSON, and OKF Bundle into declarative **A2UI v1.0** surface artifacts (`workspace/runs/<runId>/stages/02_script/output/a2ui_surface.json` and `a2ui_surface.jsonl` with `version: "1.0"`, `createSurface`, `updateComponents`, and `updateDataModel` bound via `@path` RFC 6901 JSON Pointers and `@call` functions) plus a self-contained **A2UI Studio HTML app** (`workspace/runs/<runId>/a2ui.html` and `workspace/bundle/a2ui.html`) implementing both **Tier 1 Basic Catalog Primitives** (`Tabs`, `Card`, `Row`, `Column`, `List`, `Text`, `CheckBox`, `ChoicePicker`, `TextField`, `DateTimeInput`, `Slider`, `Button`, `AudioPlayer`, `Video`, `Image`, `Icon`, `Divider`, `Modal`) and **`@catalogId`-scoped Tier 2 ICM + OKF Domain Components** (`Badge`, `SpeechPlayer`, `OkfMarkdown`, `OkfKnowledgeGraph`, `FlowDiagram`, `InteractiveChecklist`, `ModuleCarousel`, `QuizRunner`, `CaseSimulator`). See [`specification/v1_0/docs/a2ui_protocol.md`](./specification/v1_0/docs/a2ui_protocol.md) for the upstream A2UI v1.0 protocol specification.)*
+8. **Or run the full pipeline (Stage 1 + Stage 2) in one pass:**
+   ```bash
+   npm run cli -- "Cloud Native Architecture in 2026"
+   ```
+9. **Read the final Stage 2 output:**
+   ```bash
+   cat workspace/runs/<runId>/stages/02_script/output/script_draft.json
+   ```
+10. **Check all three upstream open pillars (`ICM`, `OKF v0.3`, `A2UI v1.0`) against live GitHub commits & versions (`spec:check`):**
+   ```bash
+   npm run spec:check
+   ```
+   *(Compares [`specification/UPSTREAM_LOCK.json`](./specification/UPSTREAM_LOCK.json) against `RinDig/Interpretable-Context-Methodology`, `open-knowledge-format/open-knowledge-format`, and `google/A2UI` so new protocol releases or upstream convention updates are detected deterministically.)*
+
+### Multimodal Stage Expansion (`cli:stage3`, `cli:stage4`, `gemini-nano-banana-3`, `gemini-3.8-flash-tts`, Open-TTS & `gemini-api` CLI)
+`src/pipeline/` and `src/interactions/` ship with pre-wired Phase 4 multimodal runners (`runStage3Flow` / `npm run cli:stage3` with `visualQa: true` `gemini-decision-1` scribble gating, and single- or semantic dual-speaker `runStage4Flow` / `npm run cli:stage4` with `/v1beta/voices` persona locking + `ttsProvider: "http"` regional Open-TTS support), Layer 3 `workspace/_config/locale.json` prosody normalization (`prepareTextForStudioTts`), magic-byte binary MIME/extension detection (`detectMediaMimeAndExtension`), and automatic A2UI v1.0 media hydration (`overview_hero_image`, `ModuleCarousel` `16:9` figures, and `SpeechPlayer` studio `<audio>` controls — deduplicating lossless `24 kHz` PCM16 WAV `data:` URIs inside `window.A2UI_SURFACE_PAYLOAD.mediaUrisByRun` when syncing `a2ui_studio.html` for full native studio sound quality in single-file HTML playback while keeping `a2ui_surface.json` lightweight). Simply add `prompts/03_visuals.md` (`output.format: image`, `visualQa: true`) or `prompts/04_audio.md` (`output.format: audio`, using `voice` for single-speaker or `dialogueMode: "semantic"` + `primaryVoice`/`secondaryVoice` for dual-speaker studio narration) and run:
+```bash
+npm run cli:stage3 -- --dry-run <runId>
+npm run cli:stage3 -- <runId>
+
+npm run cli:stage4 -- --dry-run <runId>
+npm run cli:stage4 -- <runId>
+```
+
+For ad-hoc media generation, generative video (`gemini-omni-1.2-flash`), or pre-Stage-1 PDF/video corpus analysis, you can also use Google AI Studio's stateless **`gemini-api` CLI** (`google-gemini/gemini-api-cli`):
+* **Install `gemini-api`:**
+  * **Linux / macOS:**
+    ```bash
+    curl -fsSL https://raw.githubusercontent.com/google-gemini/gemini-api-cli/main/scripts/install.sh | bash
+    ```
+  * **Windows (Direct GitHub Release ZIP — avoids Defender AMSI false-positives on `iwr | iex`):**
+    Download `gemini-api_Windows_x86_64.zip` from [github.com/google-gemini/gemini-api-cli/releases/latest](https://github.com/google-gemini/gemini-api-cli/releases/latest) and extract `gemini-api.exe` into your `PATH` (e.g., `%LOCALAPPDATA%\Programs\gemini-api`).
+* **Example Multimodal Stage Commands (Writing Directly into ICM Stage Folders):**
+  ```bash
+  # Stage 3 Visuals: Generate slide or illustration assets (gemini-nano-banana-3)
+  gemini-api image "Minimalist architectural diagram of a cloud-native mesh" \
+    --out workspace/runs/<runId>/stages/03_visuals/output/overview.jpg
+
+  # Stage 4 Audio: Generate spoken voiceover from Stage 2 script (gemini-3.8-flash-tts)
+  gemini-api tts "Welcome to Module 1..." \
+    --out workspace/runs/<runId>/stages/04_audio/output/overview.wav
+
+  # Pre-Stage 1 Local Corpus Analysis: Analyze local PDFs or videos into Stage 1 input
+  gemini-api analyze -i ./workspace/_config/reference.pdf "Extract all regulatory requirements"
+  ```
+
+---
+
+## Standards, Specifications & Normative References
+
+Every formal specification, ISO / IETF RFC / W3C / IANA standard, recognized standards-body prefix (`ISO`, `IEC`, `IEEE`, `RFC`, `CVE`, etc.), shared government umbrella portal, and external runtime API or progressive-enhancement script used by Open Knowledge Studio is cataloged and cross-linked to its implementation files in [`specification/STANDARDS_AND_REFERENCES.md`](./specification/STANDARDS_AND_REFERENCES.md) (alongside [`SPEC.md`](./SPEC.md), [`specification/v1_0/docs/a2ui_protocol.md`](./specification/v1_0/docs/a2ui_protocol.md), and [`specification/UPSTREAM_LOCK.json`](./specification/UPSTREAM_LOCK.json)).
+
+---
+
+## Cleaning Up the Workspace
+
+To clean up and reset the workspace (deleting all active stage outputs and cached telemetry files), run:
+```bash
+npm run clean
+```
+
+---
+
+## Citation
+
+If you use **Open Knowledge Studio** or build upon this template in your research, publications, educational courses, or derivative projects, please cite **Cato Paus Skrede** (machine-readable metadata is available in [`CITATION.cff`](./CITATION.cff) and via GitHub's **"Cite this repository"** sidebar widget):
+
+**APA:**
+> Skrede, C. P. (2026). *Open Knowledge Studio* (Version 2.0.0) [Computer software]. https://github.com/CatoPaus/open-knowledge-studio
+
+**BibTeX:**
+```bibtex
+@software{skrede2026openknowledgestudio,
+  author       = {Skrede, Cato Paus},
+  title        = {{Open Knowledge Studio: Grounded Research, Compounding OKF v0.3 Knowledge Graphs, and Interactive A2UI v1.0 Surfaces via Interpretable Context Methodology}},
+  version      = {2.0.0},
+  year         = {2026},
+  url          = {https://github.com/CatoPaus/open-knowledge-studio},
+  license      = {MIT}
+}
+```
+
+---
+
+## License
+
+Released under the [MIT License](./LICENSE). Copyright © 2026 Cato Paus Skrede and Open Knowledge Studio Contributors.
+
