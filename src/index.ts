@@ -6,7 +6,7 @@ import { inferSourceMimeTypeFromUrl, normalizeCanonicalSourceUrl, regenerateBund
 import { generateBundleVisualization } from './viz/index.js';
 import { closeActiveA2uiPingPongListener, generateA2uiSurface, openFileInSystemBrowser, startA2uiPingPongListener } from './a2ui/index.js';
 import { checkOkfBundleDrift, checkUpstreamSpecs, formatIcmPipelineStatus, formatIcmWorkspaceValidation, formatOkfBundleDrift, formatOkfBundleInventory, getIcmPipelineStatus, getOkfBundleInventory, validateIcmWorkspace } from './ops/index.js';
-import { runStage1Flow, runStage2Flow, runStage3Flow, runStage4Flow, verifyOkfConcept } from './pipeline/index.js';
+import { resolveStage1PublicGapsFlow, runStage1Flow, runStage2Flow, runStage3Flow, runStage4Flow, verifyOkfConcept } from './pipeline/index.js';
 
 export * from './interactions/index.js';
 export * from './okf/index.js';
@@ -38,6 +38,7 @@ if (
   process.argv.includes('--stage2') ||
   process.argv.includes('--stage3') ||
   process.argv.includes('--stage4') ||
+  process.argv.includes('--resolve-gaps') ||
   process.argv.includes('--verify') ||
   process.argv.includes('--viz') ||
   process.argv.includes('--a2ui') ||
@@ -185,6 +186,7 @@ if (
     const isStage2Only = process.argv.includes('--stage2');
     const isStage3Only = process.argv.includes('--stage3');
     const isStage4Only = process.argv.includes('--stage4');
+    const isResolveGapsOnly = process.argv.includes('--resolve-gaps');
     const isFullCli = process.argv.includes('--cli');
     const hasVerify = process.argv.includes('--verify');
     const hasViz = process.argv.includes('--viz');
@@ -312,6 +314,57 @@ if (
         openFileInSystemBrowser(vizResult.outputPath);
       }
       console.log('OKF Bundle Visualization Generated:', vizResult);
+      return;
+    }
+
+    // Standalone `--resolve-gaps` post-Stage-1 conflict & open-gap adjudication re-run
+    if (isResolveGapsOnly) {
+      const rgIdx = process.argv.indexOf('--resolve-gaps');
+      const rawRgTail = process.argv.slice(rgIdx + 1);
+      const rgPositional: string[] = [];
+      const itemIds: string[] = [];
+      let hintText: string | undefined;
+      const includeResolved = process.argv.includes('--include-resolved');
+      const forceAllCandidates = process.argv.includes('--force');
+      for (let i = 0; i < rawRgTail.length; i++) {
+        const tok = rawRgTail[i];
+        if (tok === '--artifact-dir') {
+          i++;
+          continue;
+        }
+        if (tok === '--item' && rawRgTail[i + 1] && !rawRgTail[i + 1].startsWith('--')) {
+          itemIds.push(
+            ...rawRgTail[i + 1]
+              .split(',')
+              .map((s) => s.trim())
+              .filter(Boolean)
+          );
+          i++;
+          continue;
+        }
+        if (tok === '--hint' && rawRgTail[i + 1] && !rawRgTail[i + 1].startsWith('--')) {
+          hintText = rawRgTail[i + 1].trim();
+          i++;
+          continue;
+        }
+        if (tok.startsWith('--')) continue;
+        rgPositional.push(tok);
+      }
+      const rgResult = await resolveStage1PublicGapsFlow({
+        workspaceRoot: './workspace',
+        runId: rgPositional[0]?.trim() || undefined,
+        ...(itemIds.length > 0 ? { itemIds } : {}),
+        ...(hintText ? { hint: hintText } : {}),
+        includeResolved,
+        ...(forceAllCandidates ? { forceAllCandidates: true } : {}),
+        artifactDir: process.env.AGY_ARTIFACT_DIR || undefined,
+        openBrowser: hasOpen,
+        dryRun: isDryRun,
+      });
+      console.log(
+        `Stage 1 Conflict & Gap Resolution ${isDryRun ? 'Dry-Run ' : 'Run '}Complete (${rgResult.runId}):`,
+        rgResult
+      );
       return;
     }
 

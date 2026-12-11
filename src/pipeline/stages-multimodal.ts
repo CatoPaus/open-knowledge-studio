@@ -1,7 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 
-import { DEFAULT_ICM_LOCALE, type DecisionQuestionSpec, type FlashTtsDialogueTurn, GEMINI_FLASH_TTS_MODEL, GEMINI_NANO_BANANA_MODEL, INTERACTIONS_API_URL, type InteractionUsageTelemetry, type IcmLocalePack, VOICES_API_URL, buildExternalHttpTtsUrl, ensureWorkspaceLockedVoice, evaluateDecisions, executeWithRetryAndFallback, generateExternalHttpTtsAudio, generateFlashTtsAudioInteraction, generateNanoBananaImageInteraction, getApiKey, getPrebuiltStudioVoiceProfile, inferBcp47LanguageCode, isCustomVoiceId, isGeminiTtsNativelySupported, isPrebuiltStudioVoiceName, loadStagePromptContract, loadWorkspaceLocale, normalizeBcp47Tag, parseWavMetadata, renderPromptTemplate, resolveOksModelStack } from '../interactions/index.js';
+import { DEFAULT_ICM_LOCALE, DEFAULT_LOCKED_VOICE_VERBATIM_STYLE, type DecisionQuestionSpec, type FlashTtsDialogueTurn, GEMINI_FLASH_TTS_MODEL, GEMINI_NANO_BANANA_MODEL, INTERACTIONS_API_URL, type InteractionUsageTelemetry, type IcmLocalePack, VOICES_API_URL, buildExternalHttpTtsUrl, ensureWorkspaceLockedVoice, evaluateDecisions, executeWithRetryAndFallback, generateExternalHttpTtsAudio, generateFlashTtsAudioInteraction, generateNanoBananaImageInteraction, getApiKey, getPrebuiltStudioVoiceProfile, inferBcp47LanguageCode, isCustomVoiceId, isGeminiTtsNativelySupported, isPrebuiltStudioVoiceName, loadStagePromptContract, loadWorkspaceLocale, normalizeBcp47Tag, parseWavMetadata, renderPromptTemplate, resolveOksModelStack, sanitizeStyleForLockedVoice } from '../interactions/index.js';
 import { detectIcmDomainMode } from '../viz/index.js';
 import { type NormalizedA2uiDialogueTurn, generateA2uiSurface, normalizeStage2ForA2ui } from '../a2ui/index.js';
 import { loadWorkspaceLayers } from './layers.js';
@@ -2046,6 +2046,16 @@ export async function runStage4Flow(input: {
     if (isMultiSpeaker && v === secondaryVoice) return synthesisSecondaryVoice;
     return v;
   };
+  const isNonEnglishSynthesis = !/^en(?:-|$)/i.test(languageCode.trim());
+  const resolveTurnStyleForSynthesis = (
+    rawStyle: string | undefined,
+    mappedVoice: string
+  ): string | undefined => {
+    if (!isExternalHttpTts && isNonEnglishSynthesis && isCustomVoiceId(mappedVoice)) {
+      return sanitizeStyleForLockedVoice(rawStyle) || DEFAULT_LOCKED_VOICE_VERBATIM_STYLE;
+    }
+    return rawStyle || undefined;
+  };
 
   const resultsByIdx: Array<{
     item: Stage4AudioManifestItem;
@@ -2065,10 +2075,16 @@ export async function runStage4Flow(input: {
           : [primaryVoice];
       const slotSynthesisVoices = slotDisplayVoices.map(mapDisplayVoiceToSynthesis);
       const slotVoiceStr = slotDisplayVoices.join(' & ');
-      const synthesisTurns = slot.turns?.map((t) => ({
-        ...t,
-        voice: t.voice ? mapDisplayVoiceToSynthesis(t.voice) : undefined,
-      }));
+      const synthesisTurns = slot.turns?.map((t) => {
+        const mappedVoice = t.voice
+          ? mapDisplayVoiceToSynthesis(t.voice)
+          : synthesisPrimaryVoice;
+        return {
+          ...t,
+          voice: t.voice ? mappedVoice : undefined,
+          style: resolveTurnStyleForSynthesis(t.style || slot.styleInstruction, mappedVoice),
+        };
+      });
       const synthesisSpeakers = slot.speakers?.map((sp) => ({
         speaker: sp.speaker,
         voice: mapDisplayVoiceToSynthesis(sp.voice),
@@ -2096,7 +2112,10 @@ export async function runStage4Flow(input: {
           })
         : await generateFlashTtsAudioInteraction({
             transcriptText: slot.transcriptText,
-            styleInstruction: slot.styleInstruction || undefined,
+            styleInstruction: resolveTurnStyleForSynthesis(
+              slot.styleInstruction,
+              synthesisPrimaryVoice
+            ),
             turns: synthesisTurns,
             speakers: synthesisSpeakers,
             model: resolvedModel,

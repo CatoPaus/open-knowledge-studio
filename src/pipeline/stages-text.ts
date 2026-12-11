@@ -233,7 +233,7 @@ export async function ensureWorkspaceLocaleConfig(
       '4. Keep CLI flags (--replace-source, --reject-source, --add-source, --resolve, --defer, --note, cli:verify, research_summary.md, a2ui.html, Stage 1, Stage 2, OKF v0.3, A2UI) intact inside agy* templates.',
       '5. DOMAIN SENSE DISAMBIGUATION: "Intermission" in UI banners ("intermissionBannerStage1", "intermissionBannerFull") means a human-in-the-loop review checkpoint / pause between pipeline stages (Stage 1 -> Stage 2) — translate it using the target-language term for a review checkpoint, stage pause, or intermission (NEVER mistranslate "Intermission" as a historical era such as the Middle Ages).',
       '6. In "prosody", provide natural spoken words in the target language for numbers ("cardinals" as a JSON object mapping "0" through "20", plus "30", "40", "50", "60", "70", "80", "90", and "100", to invariant spoken citation numerals used after § and in invariant prose counts), "cardinalTensJoiner" (string: "" for direct concatenation, "-" for hyphenated tens-units, or " <conjunction> " when a spoken conjunction joins tens and units), "cardinalUnitBeforeTen" (boolean: true when units are spoken before tens like "one-and-twenty", otherwise false), "cardinalsInflect" (boolean: true ONLY when 2-digit cardinals 10..99 inflect by grammatical case or noun gender in running prose, otherwise false), units, "section" and "sections" (the spoken words for singular "§" and plural "§§" when placed immediately before specific cited section numbers like "§ 5" or "§§ 4–10" — use the definite plural citation form in languages where definite plural is standard before numbered sections), "or", "atSign" (the natural spoken word for "@" in email addresses), "dot" (the natural spoken word for "." in email/domain addresses), currency magnitudes, 8–20 common target-language prose, clock-time, elevation/unit, and legal/cadastral/registry abbreviations in "abbreviations" (as a JSON object mapping shortForm -> spokenExpansion, e.g. target-language equivalents of "e.g.", "i.e.", "etc.", clock/number prefixes, and every genuine dotted abbreviation attested in the sample tokens below), and "lexicon" (a W3C PLS 1.0 case-sensitive JSON object mapping ONLY genuine letter-by-letter initialisms explicitly attested in the Workspace Identity / Regional Context that happen to spell ordinary words or proper nouns to hyphenated letter-by-letter forms like "XYZ" -> "X-Y-Z"; leave "lexicon" as {} when none are attested, and NEVER add ordinary all-caps words or lexicalized acronyms pronounced as whole words such as RAM, NATO, UNESCO, or PIN).',
-      `7. In "prosody.voicePersonas" ("warmGuideFemale", "warmGuideMale", "calmSpecialistMale", "calmSpecialistFemale"), write EVERY ONE of the 4 concise 1-sentence (<= 195 chars) studio Voice Design persona descriptions 100% IN THE TARGET LANGUAGE (${detectedBcp47}) using an active speaking clause ("who speaks...") focused strictly on immutable vocal traits: age, gender, warm/calm vocal timbre, BOTH the explicit target language / written-standard variety name AND its canonical supra-regional/capital standard broadcast pronunciation corresponding to ${detectedBcp47} (mandatory in all 4 personas — never omit the specific standard variety name when a language has multiple standards or strong regional dialects), and crisp, verbatim/word-exact formal broadcast articulation (explicitly include the target-language word for verbatim / word-for-word accuracy in all 4 personas) without colloquial dialectal contractions, regional inflections, or alternate-standard word substitutions, at steady broadcast pacing without hesitation fillers. Do NOT include transcript-reading or numeral-reading meta-instructions inside voicePersonas, NEVER mix foreign Unicode scripts (such as Cyrillic homoglyphs inside Latin words), and NEVER include BCP-47 tags or parenthetical English glosses inside non-English voicePersonas strings.`,
+      `7. In "prosody.voicePersonas" ("warmGuideFemale", "warmGuideMale", "calmSpecialistMale", "calmSpecialistFemale"), write EVERY ONE of the 4 concise 1-sentence (<= 235 chars) studio Voice Design persona descriptions 100% IN THE TARGET LANGUAGE (${detectedBcp47}) using an active speaking clause ("who speaks...") focused strictly on immutable vocal traits: age, gender, warm/calm vocal timbre, BOTH the explicit target language / written-standard variety name AND its canonical supra-regional/capital standard broadcast pronunciation corresponding to ${detectedBcp47} (mandatory in all 4 personas — never omit the specific standard variety name when a language has multiple standards or strong regional dialects), and crisp, verbatim/word-exact formal broadcast articulation (explicitly include the target-language word for verbatim / word-for-word accuracy in all 4 personas) without colloquial dialectal contractions, regional inflections, or alternate-standard word substitutions, at steady broadcast pacing without hesitation fillers. Do NOT include transcript-reading or numeral-reading meta-instructions inside voicePersonas, NEVER mix foreign Unicode scripts (such as Cyrillic homoglyphs inside Latin words), and NEVER include BCP-47 tags or parenthetical English glosses inside non-English voicePersonas strings.`,
       `8. Set top-level "visualContext" to 1 concise English art-direction sentence describing the authentic everyday geographic landscape, seasonal natural light, vernacular architecture and outdoor structures, and practical contemporary everyday/working attire (with subtle everyday regional textile or craft accents where culturally natural) typical of the named sub-national locality in the Workspace Identity / Regional Context (or the broader ${detectedBcp47} speech community when no specific locality is named) — do NOT place open water bodies, coastlines, or mountain landmarks directly outside buildings unless explicitly stated in the Workspace Identity / Regional Context (depict ordinary inland/neighborhood surroundings by default), explicitly avoid ceremonial, festive, or folkloric costume stereotypes during ordinary work, and specify zero embedded text or signage.`,
       ...(attestedAbbreviations.length > 0
         ? [
@@ -534,153 +534,43 @@ export async function runStage1Flow(input: {
   const allSearchQueries = [...stage1Response.searchQueries];
   const allThoughts = [...stage1Response.thoughts];
 
-  // Checkpoint 1.5 — Automated Public Gap-Resolution Pass (`gemini-decision-1` + Turn-2 `system_input`)
-  let gapResolutionSummary:
-    | {
-        candidateGaps: number;
-        solvableGaps: number;
-        resolvedGapIds: string[];
-        addedSourcesCount: number;
-        decisionTokens: number;
-        searchTokens: number;
-      }
-    | undefined;
-  const candidateOpenGaps = extractIntermissionAdjudications(stage1Doc)
-    .filter((it) => it.kind === 'open-gap')
-    .slice(0, 12);
-  if (
-    candidateOpenGaps.length > 0 &&
-    contract.useGoogleSearch &&
-    input.autoResolveGaps !== false &&
-    (activeStack.decisionProvider === 'google' || activeStack.decisionProvider === 'openai')
-  ) {
+  // Checkpoint 1.5 — Automated Public Conflict & Gap-Resolution Pass (`gemini-decision-1` + Turn-2 `system_input`)
+  let gapResolutionSummary: Stage1GapResolutionTelemetry | undefined;
+  if (contract.useGoogleSearch && input.autoResolveGaps !== false) {
     try {
-      const gapQuestions: Record<string, DecisionQuestionSpec> = {};
-      for (let i = 0; i < candidateOpenGaps.length; i++) {
-        const g = candidateOpenGaps[i];
-        gapQuestions[`solvable_${i}`] = {
-          type: 'noul',
-          instructions: `Open item [${g.id}] ("${g.title}"): ${g.summary || g.title}\nCould part or all of this open item (such as an organization or municipality's named digital platforms/portals, quality or incident-reporting software, governance committee structure, external service provider, or public utility/registry status) be verified via targeted Google Search on official public domains, rather than being 100% restricted internal floor plans, physical room/shelf locations, or unindexed staff rosters?`,
-          trueDescription:
-            'Contains institutional, municipal, software-platform, governance, or public-utility facts discoverable on official public web pages.',
-          falseDescription:
-            'Strictly private internal floor plan, physical cupboard/room location, or unindexed internal shift assignment.',
-        };
-      }
-      const gapBatch = await evaluateDecisions({
-        workspaceRoot: workspacePath,
-        stageDir: stage1Dir,
-        checkpoint: '01_research_gap_solvability',
-        allowGenerativeFallback: false,
-        input: `Topic: ${input.topic}\n\nOpen Items:\n${candidateOpenGaps
-          .map((g, idx) => `${idx + 1}. [${g.id}] ${g.title}: ${g.summary || ''}`)
-          .join('\n')}`,
-        questions: gapQuestions,
+      const gapPass = await executeStage1PublicGapPass({
+        workspacePath,
+        stage1Dir,
+        topic: input.topic,
+        baseMarkdown: finalCleanedText,
+        stage1Doc,
+        model: usedModel,
+        systemInstruction: input.systemInstruction,
+        previousInteractionId: stage1Response.id,
+        workspaceContext,
+        bundleContext,
+        onCspBlockedPdf: recordCspBlockedPdf,
+        onDeadLink: recordDeadLink,
       });
-      const solvableGaps = candidateOpenGaps.filter(
-        (_, idx) => (gapBatch.answers[`solvable_${idx}`]?.noul ?? 0) >= 0.55
-      );
-      if (solvableGaps.length > 0) {
-        console.log(
-          `[Stage 1 Gap Resolver]: ${solvableGaps.length}/${candidateOpenGaps.length} open item(s) scored publicly verifiable -> running targeted Turn-2 search...`
-        );
-        const gapSystemDirective = [
-          'MID-CONVERSATION PUBLIC GAP-RESOLUTION DIRECTIVE:',
-          'Execute targeted Google searches on official institutional, municipal, agency, or registry domains to verify ONLY the publicly discoverable facts among the listed open items (such as named digital portals, quality/incident reporting software, governance committees, contracted service providers, or public utility status).',
-          'Never guess or fabricate internal details that do not appear in retrieved pages.',
-          'Output ONLY a compact OKF v0.3 mini-document (YAML frontmatter `---` with `type: Reference`, `title`, `status: draft`, and `sources:` containing exact retrieved URLs, followed by Markdown bullets in the exact same language as Turn 1, and matching `[^source-id]: Source Title` definitions at the bottom).',
-          'Format each verified item as a single bullet starting with `- [GAP:<exact-item-id>] **<Item Title>:** <concise verified finding citing [^source-id]>`. Omit any item where targeted search yields no authoritative public fact.',
-        ].join(' ');
-        const canChainTurn2 = Boolean(
-          stage1Response.id && supportsMidConversationSystemInput(usedModel)
-        );
-        const gapPrompt = [
-          ...(canChainTurn2 ? [] : [gapSystemDirective, '', `Topic: ${input.topic}`, '']),
-          'Verify publicly discoverable institutional/municipal/registry facts for these open items (keep the document language from Turn 1):',
-          ...solvableGaps.map(
-            (g) => `- Item ID \`${g.id}\` ("${g.title}"): ${g.summary || g.title}`
-          ),
-        ].join('\n');
-
-        const gapTurnRes = await executeWithRetryAndFallback(
-          {
-            model: usedModel,
-            systemInstruction: input.systemInstruction,
-            ...(canChainTurn2
-              ? {
-                  previousInteractionId: stage1Response.id,
-                  systemInput: { text: gapSystemDirective },
-                }
-              : {}),
-            store: false,
-            promptText: gapPrompt,
-            thinkingLevel: 'LOW',
-            maxOutputTokens: 8192,
-            includeThoughts: false,
-            useGoogleSearch: true,
-            outputFormat: 'text',
-            onSearchQuery: (queries) => {
-              console.log(`[Stage 1 Gap Search]: ${queries.join(' | ')}`);
-            },
-          },
-          1,
-          'LOW'
-        );
-
-        aggUsage.inputTokens += gapTurnRes.result.usage.inputTokens;
-        aggUsage.thoughtsTokens += gapTurnRes.result.usage.thoughtsTokens;
-        aggUsage.outputTokens += gapTurnRes.result.usage.outputTokens;
-        aggUsage.totalTokens += gapTurnRes.result.usage.totalTokens;
-        for (const q of gapTurnRes.result.searchQueries) {
+      if (gapPass.summary) {
+        gapResolutionSummary = gapPass.summary;
+        aggUsage.inputTokens += gapPass.usage.inputTokens;
+        aggUsage.thoughtsTokens += gapPass.usage.thoughtsTokens;
+        aggUsage.outputTokens += gapPass.usage.outputTokens;
+        aggUsage.totalTokens += gapPass.usage.totalTokens;
+        for (const q of gapPass.searchQueries) {
           allSearchQueries.push(q);
         }
-
-        if (gapTurnRes.result.text && gapTurnRes.result.text.trim().length > 0) {
-          const cleanedAddendum = await cleanGroundingLinks(
-            gapTurnRes.result.text,
-            gapTurnRes.result.steps,
-            {
-              topic: input.topic,
-              model: gapTurnRes.usedModel,
-              workspaceRoot: workspacePath,
-              onCspBlockedPdf: recordCspBlockedPdf,
-              onDeadLink: recordDeadLink,
-            }
-          );
-          const mergedGap = mergeStage1PublicGapAddendum(
-            finalCleanedText,
-            cleanedAddendum,
-            solvableGaps,
-            gapTurnRes.usedModel
-          );
-          if (mergedGap.resolvedGapIds.length > 0) {
-            finalCleanedText = mergedGap.markdown;
-            stage1Doc = parseOkfDocument(finalCleanedText);
-            console.log(
-              `[Stage 1 Gap Resolver]: Auto-resolved ${mergedGap.resolvedGapIds.length} open item(s) via public sources: [${mergedGap.resolvedGapIds.join(', ')}]`
-            );
-          }
-          gapResolutionSummary = {
-            candidateGaps: candidateOpenGaps.length,
-            solvableGaps: solvableGaps.length,
-            resolvedGapIds: mergedGap.resolvedGapIds,
-            addedSourcesCount: mergedGap.addedSourcesCount,
-            decisionTokens: gapBatch.usage.totalTokens,
-            searchTokens: gapTurnRes.result.usage.totalTokens,
-          };
+        for (const th of gapPass.thoughts) {
+          allThoughts.push(th);
         }
-      } else {
-        gapResolutionSummary = {
-          candidateGaps: candidateOpenGaps.length,
-          solvableGaps: 0,
-          resolvedGapIds: [],
-          addedSourcesCount: 0,
-          decisionTokens: gapBatch.usage.totalTokens,
-          searchTokens: 0,
-        };
+        if (gapPass.summary.resolvedGapIds.length > 0) {
+          finalCleanedText = gapPass.markdown;
+          stage1Doc = parseOkfDocument(finalCleanedText);
+        }
       }
     } catch {
-      // Non-fatal: remaining open-gap items stay auto-defaulted to `check-later`
+      // Non-fatal: remaining open-gap / select-value items stay available for Intermission adjudication
     }
   }
 
@@ -923,6 +813,564 @@ export async function runStage1Flow(input: {
     bundleConceptId: syncedBundle?.conceptId,
     model: usedModel,
     ...(stage1Response.id ? { interactionId: stage1Response.id } : {}),
+  };
+}
+
+export interface Stage1GapResolutionTelemetry {
+  candidateGaps: number;
+  solvableGaps: number;
+  resolvedGapIds: string[];
+  addedSourcesCount: number;
+  decisionTokens: number;
+  searchTokens: number;
+}
+
+function matchesRequestedGapItemKey(item: OkfAdjudicationItem, rawFilter: string): boolean {
+  const f = String(rawFilter || '').trim().toLowerCase();
+  if (!f) return false;
+  if (item.id.toLowerCase() === f) return true;
+  if (item.number !== undefined) {
+    const n = String(item.number);
+    if (f === n || f === `item-${n}`) return true;
+    if (f.startsWith(`item-${n}-`) && item.id.toLowerCase().startsWith(f)) return true;
+  }
+  return item.id.toLowerCase().includes(f) || item.title.toLowerCase().includes(f);
+}
+
+function formatAdjudicationCandidateContext(
+  item: OkfAdjudicationItem,
+  sourceById: Map<string, OKFSource>
+): string {
+  if (item.kind === 'select-value' && Array.isArray(item.options) && item.options.length >= 2) {
+    const optsSummary = item.options
+      .map((opt, idx) => {
+        const sids = Array.isArray(opt.sourceIds) ? opt.sourceIds.filter(Boolean) : [];
+        const srcText =
+          sids.length > 0
+            ? ` [sources: ${sids
+                .map((sid) => {
+                  const s = sourceById.get(sid);
+                  return s?.title ? `${sid} ("${s.title}")` : sid;
+                })
+                .join(', ')}]`
+            : '';
+        return `Option ${idx + 1}: "${opt.value}"${srcText}`;
+      })
+      .join(' vs. ');
+    return `Conflicting public values discovered in Stage 1: ${optsSummary}.${item.summary ? ` Clarification needed: ${item.summary}` : ''}`;
+  }
+  return item.summary || item.title;
+}
+
+export function selectStage1GapCandidates(
+  doc: OKFDocument,
+  options?: { itemIds?: string[]; includeResolved?: boolean; maxItems?: number }
+): OkfAdjudicationItem[] {
+  const requestedIds = Array.isArray(options?.itemIds)
+    ? options!.itemIds.map((s) => String(s || '').trim()).filter(Boolean)
+    : [];
+  const allItems = extractIntermissionAdjudications(doc).filter(
+    (it) => it.kind === 'open-gap' || it.kind === 'select-value'
+  );
+  const filtered =
+    requestedIds.length > 0
+      ? allItems.filter((it) => requestedIds.some((req) => matchesRequestedGapItemKey(it, req)))
+      : allItems.filter((it) => (options?.includeResolved ? true : it.status !== 'resolved'));
+  return filtered.slice(0, options?.maxItems ?? 12);
+}
+
+async function executeStage1PublicGapPass(options: {
+  workspacePath: string;
+  stage1Dir: string;
+  topic: string;
+  baseMarkdown: string;
+  stage1Doc: OKFDocument;
+  model: string;
+  systemInstruction?: string;
+  previousInteractionId?: string;
+  workspaceContext?: string;
+  bundleContext?: string;
+  itemIds?: string[];
+  includeResolved?: boolean;
+  hint?: string;
+  forceAllCandidates?: boolean;
+  onCspBlockedPdf?: (info: { id: string; resource: string; title?: string }) => void;
+  onDeadLink?: (info: { id: string; resource: string; httpStatus: number; title?: string }) => void;
+}): Promise<{
+  markdown: string;
+  summary?: Stage1GapResolutionTelemetry;
+  usage: { inputTokens: number; thoughtsTokens: number; outputTokens: number; totalTokens: number };
+  searchQueries: string[];
+  thoughts: string[];
+}> {
+  const zeroUsage = { inputTokens: 0, thoughtsTokens: 0, outputTokens: 0, totalTokens: 0 };
+  const candidateItems = selectStage1GapCandidates(options.stage1Doc, {
+    itemIds: options.itemIds,
+    includeResolved: options.includeResolved,
+  });
+  if (candidateItems.length === 0) {
+    return {
+      markdown: options.baseMarkdown,
+      usage: zeroUsage,
+      searchQueries: [],
+      thoughts: [],
+    };
+  }
+
+  const activeStack = resolveOksModelStack({ workspaceRoot: options.workspacePath });
+  const hasExplicitFilter =
+    Boolean(options.forceAllCandidates) ||
+    (Array.isArray(options.itemIds) && options.itemIds.length > 0);
+  const canUseDecisionGate =
+    activeStack.decisionProvider === 'google' || activeStack.decisionProvider === 'openai';
+
+  if (!hasExplicitFilter && !canUseDecisionGate) {
+    return {
+      markdown: options.baseMarkdown,
+      usage: zeroUsage,
+      searchQueries: [],
+      thoughts: [],
+    };
+  }
+
+  const sourceById = new Map<string, OKFSource>();
+  for (const s of Array.isArray(options.stage1Doc.frontmatter?.sources)
+    ? options.stage1Doc.frontmatter.sources
+    : []) {
+    if (s?.id) sourceById.set(String(s.id), s);
+  }
+
+  let solvableItems: OkfAdjudicationItem[] = [];
+  let decisionTokens = 0;
+
+  if (canUseDecisionGate && !options.forceAllCandidates) {
+    try {
+      const gapQuestions: Record<string, DecisionQuestionSpec> = {};
+      const questionKeyByCandidateIdx: string[] = [];
+      let conflictIdx = 0;
+      let openGapIdx = 0;
+      for (let i = 0; i < candidateItems.length; i++) {
+        const g = candidateItems[i];
+        const detail = formatAdjudicationCandidateContext(g, sourceById);
+        const qKey =
+          g.kind === 'select-value' ? `conflict_${conflictIdx++}` : `solvable_${openGapIdx++}`;
+        questionKeyByCandidateIdx.push(qKey);
+        gapQuestions[qKey] =
+          g.kind === 'select-value'
+            ? {
+                type: 'noul',
+                instructions: `Source Discrepancy [${g.id}] ("${g.title}"): ${detail}\nCould targeted Google Search across official registries, national directories, municipal/institutional regulations or bylaws, council/board records, or dated public publications determine which conflicting value is currently authoritative (or clarify the effective transition date or distinct role of each value)?`,
+                trueDescription:
+                  'Conflicting public values (such as operating hours, phone numbers, capacities, dates, thresholds, or statutory figures) where official registries, directories, bylaws, or dated public documents can tie-break or clarify the discrepancy.',
+                falseDescription:
+                  'Purely private internal dispute with zero presence on any public registry, directory, or official domain.',
+              }
+            : {
+                type: 'noul',
+                instructions: `Open item [${g.id}] ("${g.title}"): ${detail}\nCould part or all of this open item (such as official classification codes, standards numbers, named municipal/organizational digital platforms, quality or incident-reporting software, governance committee structure, national registry statistics, or public utility/regulatory status) be verified via targeted Google Search on official public domains, rather than being 100% restricted internal floor plans, physical room/shelf storage, or unindexed internal inspection logs?`,
+                trueDescription:
+                  'Contains standards, classification codes, institutional, municipal, software-platform, governance, or public-registry facts discoverable on official public web pages.',
+                falseDescription:
+                  'Strictly private internal floor plan, physical cupboard/room storage, unindexed local inspection/radon log, or internal shift assignment.',
+              };
+      }
+      const gapBatch = await evaluateDecisions({
+        workspaceRoot: options.workspacePath,
+        stageDir: options.stage1Dir,
+        checkpoint: '01_research_gap_solvability',
+        allowGenerativeFallback: false,
+        input: `Topic: ${options.topic}\n\nCandidate Discrepancies & Open Items:\n${candidateItems
+          .map(
+            (g, idx) =>
+              `${idx + 1}. [${g.id}] (${g.kind}) ${g.title}: ${formatAdjudicationCandidateContext(g, sourceById)}`
+          )
+          .join('\n')}`,
+        questions: gapQuestions,
+      });
+      decisionTokens = gapBatch.usage.totalTokens;
+      solvableItems = candidateItems.filter(
+        (_, idx) =>
+          hasExplicitFilter ||
+          (gapBatch.answers[questionKeyByCandidateIdx[idx]]?.noul ?? 0) >= 0.5
+      );
+    } catch {
+      if (hasExplicitFilter) {
+        solvableItems = [...candidateItems];
+      }
+    }
+  } else {
+    solvableItems = [...candidateItems];
+  }
+
+  if (solvableItems.length === 0) {
+    return {
+      markdown: options.baseMarkdown,
+      summary: {
+        candidateGaps: candidateItems.length,
+        solvableGaps: 0,
+        resolvedGapIds: [],
+        addedSourcesCount: 0,
+        decisionTokens,
+        searchTokens: 0,
+      },
+      usage: zeroUsage,
+      searchQueries: [],
+      thoughts: [],
+    };
+  }
+
+  const conflictCount = solvableItems.filter((it) => it.kind === 'select-value').length;
+  const openGapCount = solvableItems.length - conflictCount;
+  console.log(
+    `[Stage 1 Gap Resolver]: ${solvableItems.length}/${candidateItems.length} item(s) (${conflictCount} conflict(s), ${openGapCount} open gap(s)) scored publicly verifiable -> running targeted search...`
+  );
+
+  const gapSystemDirective = [
+    'POST-DISCOVERY PUBLIC CONFLICT & GAP-RESOLUTION DIRECTIVE:',
+    'Using the exact entities, identifiers, and conflicting candidate values already discovered in Stage 1, execute targeted Google searches on official institutional, municipal, agency, directory, or registry domains to:',
+    '(1) tie-break or explain `[CONFLICTING VALUES]` discrepancies (checking official national directories, statutory/municipal regulations or bylaws, council/board amendments with effective transition dates, or distinct switchboard vs. unit/manager contact roles), and',
+    '(2) verify ONLY the publicly discoverable facts among `[OPEN GAP]` items (such as official classification codes, standards numbers, named municipal digital platforms, quality/incident software, governance committees, or national registry metrics).',
+    'Cite ONLY official primary statutory, registry, agency, or institutional/municipal domains—never cite third-party job-board aggregators, commercial business-directory scrapers, or social media mirrors.',
+    'Never guess or fabricate internal on-site details that do not appear in retrieved public pages.',
+    'Output ONLY a compact OKF v0.3 mini-document (YAML frontmatter `---` with `type: Reference`, `title`, `status: draft`, and `sources:` containing exact retrieved URLs, followed by Markdown bullets in the exact same language as Stage 1, and matching `[^source-id]: Source Title` definitions at the bottom).',
+    'For `[CONFLICTING VALUES]` items, format each verified bullet as: `- [GAP:<exact-item-id>] [SELECT:<exact winning option string if one candidate is the single current authoritative primary value, or NONE if both values hold distinct valid roles>] **<Item Title>:** <concise verified finding stating the authoritative value, any effective transition date or role distinction, citing [^source-id]>`.',
+    'For `[OPEN GAP]` items, format each verified bullet as: `- [GAP:<exact-item-id>] **<Item Title>:** <concise verified public finding citing [^source-id]>` (if an open item also contains a strictly local on-site sub-question not on public pages, note briefly that the local sub-question remains for on-site verification).',
+    'Omit any item where targeted search yields no authoritative public evidence.',
+  ].join(' ');
+
+  const canChainTurn2 = Boolean(
+    options.previousInteractionId && supportsMidConversationSystemInput(options.model)
+  );
+  const existingSourcesDigest = Array.from(sourceById.values())
+    .slice(0, 40)
+    .map((s) => `- [^${s.id}]: ${s.title || s.resource} (${s.resource})`)
+    .join('\n');
+  const standaloneContextBlocks = canChainTurn2
+    ? []
+    : [
+        gapSystemDirective,
+        '',
+        `Topic: ${options.topic}`,
+        ...(options.workspaceContext
+          ? ['', `Workspace Context:\n${options.workspaceContext.slice(0, 2500)}`]
+          : []),
+        ...(options.bundleContext
+          ? ['', `Bundle References:\n${options.bundleContext.slice(0, 4000)}`]
+          : []),
+        ...(options.stage1Doc.body
+          ? ['', `Stage 1 Research Excerpt:\n${options.stage1Doc.body.slice(0, 5000)}`]
+          : []),
+        ...(existingSourcesDigest
+          ? ['', `Already Retrieved Stage 1 Sources:\n${existingSourcesDigest}`]
+          : []),
+        '',
+      ];
+
+  const gapPrompt = [
+    ...standaloneContextBlocks,
+    ...(options.hint ? [`Additional Investigation Context / Hint: ${options.hint.trim()}`, ''] : []),
+    'Resolve publicly verifiable source conflicts and open items below (preserve the exact document language from Stage 1):',
+    ...solvableItems.map((g) => {
+      const tag = g.kind === 'select-value' ? '[CONFLICTING VALUES]' : '[OPEN GAP]';
+      return `- Item ID \`${g.id}\` ${tag} ("${g.title}"): ${formatAdjudicationCandidateContext(g, sourceById)}`;
+    }),
+  ].join('\n');
+
+  const gapTurnRes = await executeWithRetryAndFallback(
+    {
+      model: options.model,
+      systemInstruction: options.systemInstruction,
+      ...(canChainTurn2
+        ? {
+            previousInteractionId: options.previousInteractionId,
+            systemInput: { text: gapSystemDirective },
+          }
+        : {}),
+      store: false,
+      promptText: gapPrompt,
+      thinkingLevel: 'MEDIUM',
+      maxOutputTokens: 12288,
+      includeThoughts: true,
+      useGoogleSearch: true,
+      outputFormat: 'text',
+      onSearchQuery: (queries) => {
+        console.log(`[Stage 1 Gap Search]: ${queries.join(' | ')}`);
+      },
+    },
+    1,
+    'LOW'
+  );
+
+  let updatedMarkdown = options.baseMarkdown;
+  let resolvedGapIds: string[] = [];
+  let addedSourcesCount = 0;
+
+  if (gapTurnRes.result.text && gapTurnRes.result.text.trim().length > 0) {
+    const cleanedAddendum = await cleanGroundingLinks(
+      gapTurnRes.result.text,
+      gapTurnRes.result.steps,
+      {
+        topic: options.topic,
+        model: gapTurnRes.usedModel,
+        workspaceRoot: options.workspacePath,
+        onCspBlockedPdf: options.onCspBlockedPdf,
+        onDeadLink: options.onDeadLink,
+      }
+    );
+    const mergedGap = mergeStage1PublicGapAddendum(
+      options.baseMarkdown,
+      cleanedAddendum,
+      solvableItems,
+      gapTurnRes.usedModel
+    );
+    if (mergedGap.resolvedGapIds.length > 0) {
+      updatedMarkdown = mergedGap.markdown;
+      resolvedGapIds = mergedGap.resolvedGapIds;
+      addedSourcesCount = mergedGap.addedSourcesCount;
+      console.log(
+        `[Stage 1 Gap Resolver]: Auto-resolved ${resolvedGapIds.length} item(s) via public sources: [${resolvedGapIds.join(', ')}]`
+      );
+    }
+  }
+
+  return {
+    markdown: updatedMarkdown,
+    summary: {
+      candidateGaps: candidateItems.length,
+      solvableGaps: solvableItems.length,
+      resolvedGapIds,
+      addedSourcesCount,
+      decisionTokens,
+      searchTokens: gapTurnRes.result.usage.totalTokens,
+    },
+    usage: gapTurnRes.result.usage,
+    searchQueries: gapTurnRes.result.searchQueries,
+    thoughts: gapTurnRes.result.thoughts.map((t) => `[Gap Resolver] ${t}`),
+  };
+}
+
+export interface ResolveStage1PublicGapsInput {
+  workspaceRoot?: string;
+  runId?: string;
+  itemIds?: string[];
+  hint?: string;
+  includeResolved?: boolean;
+  forceAllCandidates?: boolean;
+  model?: string;
+  artifactDir?: string;
+  openBrowser?: boolean;
+  dryRun?: boolean;
+}
+
+/**
+ * Re-runs targeted public conflict tie-breaking (`select-value`) and gap verification (`open-gap`)
+ * on an existing Stage 1 run (`research_summary.md`) using the concrete entity IDs, conflicting values,
+ * and `workspace/bundle/references/` context already accumulated on disk—without re-running Stage 1.
+ */
+export async function resolveStage1PublicGapsFlow(
+  input: ResolveStage1PublicGapsInput
+): Promise<{
+  success: boolean;
+  runId: string;
+  outputPath: string;
+  candidateCount: number;
+  candidateIds: string[];
+  resolvedGapIds: string[];
+  addedSourcesCount: number;
+  totalTokens: number;
+  bundleConceptId?: string;
+  a2uiHtmlPath?: string;
+  artifactHtmlPath?: string;
+  dryRun?: boolean;
+}> {
+  const workspacePath = path.resolve(input.workspaceRoot || './workspace');
+  const runsRoot = path.join(workspacePath, 'runs');
+  const requested = String(input.runId || '').trim();
+  let resolvedRunId = requested;
+
+  if (requested) {
+    const exactResearch = path.join(
+      runsRoot,
+      requested,
+      'stages/01_research/output/research_summary.md'
+    );
+    if (!fs.existsSync(exactResearch) && fs.existsSync(runsRoot)) {
+      const match = fs
+        .readdirSync(runsRoot, { withFileTypes: true })
+        .filter((d) => d.isDirectory() && d.name !== '_dry_run')
+        .map((d) => d.name)
+        .find(
+          (name) =>
+            (name.endsWith(`-${requested}`) || name.includes(requested)) &&
+            fs.existsSync(
+              path.join(runsRoot, name, 'stages/01_research/output/research_summary.md')
+            )
+        );
+      if (match) resolvedRunId = match;
+    }
+  } else if (fs.existsSync(runsRoot)) {
+    const candidates = fs
+      .readdirSync(runsRoot, { withFileTypes: true })
+      .filter((d) => d.isDirectory() && d.name !== '_dry_run')
+      .map((d) => {
+        const resFile = path.join(
+          runsRoot,
+          d.name,
+          'stages/01_research/output/research_summary.md'
+        );
+        if (!fs.existsSync(resFile)) return null;
+        return { name: d.name, mtimeMs: fs.statSync(resFile).mtimeMs };
+      })
+      .filter((x): x is { name: string; mtimeMs: number } => x !== null)
+      .sort((a, b) => b.mtimeMs - a.mtimeMs);
+    if (candidates.length > 0) {
+      resolvedRunId = candidates[0].name;
+    }
+  }
+
+  if (!resolvedRunId) {
+    throw new Error(`No completed Stage 1 run found under ${runsRoot}`);
+  }
+
+  const runDir = path.join(runsRoot, resolvedRunId);
+  const stage1Dir = path.join(runDir, 'stages/01_research');
+  const researchFileTarget = path.join(stage1Dir, 'output/research_summary.md');
+  if (!fs.existsSync(researchFileTarget)) {
+    throw new Error(`Stage 1 research_summary.md not found at ${researchFileTarget}`);
+  }
+
+  const baseMarkdown = fs.readFileSync(researchFileTarget, 'utf-8');
+  const stage1Doc = parseOkfDocument(baseMarkdown);
+  const metaPath = path.join(runDir, 'meta.json');
+  const meta: Record<string, any> = fs.existsSync(metaPath)
+    ? JSON.parse(fs.readFileSync(metaPath, 'utf-8'))
+    : { runId: resolvedRunId };
+  const topic = String(meta.topic || stage1Doc.frontmatter?.title || resolvedRunId);
+  const activeStack = resolveOksModelStack({ workspaceRoot: workspacePath });
+  const resolvedModel = normalizeGemini4ModelId(
+    input.model || meta.stage1Telemetry?.model || meta.model || activeStack.standardModel
+  );
+
+  const candidates = selectStage1GapCandidates(stage1Doc, {
+    itemIds: input.itemIds,
+    includeResolved: input.includeResolved,
+  });
+
+  if (input.dryRun) {
+    console.log(
+      `[DRY-RUN] Stage 1 Conflict & Gap Re-Run (${resolvedRunId}, model=${resolvedModel}): ${candidates.length} candidate item(s)`
+    );
+    for (const c of candidates) {
+      const optsInfo =
+        c.kind === 'select-value' && c.options?.length
+          ? ` [options: ${c.options.map((o) => `"${o.value}"`).join(' vs. ')}]`
+          : '';
+      console.log(`  - [${c.id}] (${c.kind}, status=${c.status}) ${c.title}${optsInfo}`);
+    }
+    if (input.hint) {
+      console.log(`  Hint: ${input.hint}`);
+    }
+    console.log(`[DRY-RUN] Network calls skipped. Zero tokens spent.`);
+    return {
+      success: true,
+      runId: resolvedRunId,
+      outputPath: researchFileTarget,
+      candidateCount: candidates.length,
+      candidateIds: candidates.map((c) => c.id),
+      resolvedGapIds: [],
+      addedSourcesCount: 0,
+      totalTokens: 0,
+      dryRun: true,
+    };
+  }
+
+  getApiKey();
+  const { workspaceContext, bundleContext } = await loadWorkspaceLayersWithDecisionRanking(
+    workspacePath,
+    topic,
+    { stageDir: stage1Dir, dryRun: false }
+  );
+
+  const gapPass = await executeStage1PublicGapPass({
+    workspacePath,
+    stage1Dir,
+    topic,
+    baseMarkdown,
+    stage1Doc,
+    model: resolvedModel,
+    workspaceContext,
+    bundleContext,
+    itemIds: input.itemIds,
+    includeResolved: input.includeResolved,
+    hint: input.hint,
+    forceAllCandidates:
+      input.forceAllCandidates ??
+      Boolean((input.itemIds && input.itemIds.length > 0) || (input.hint && input.hint.trim())),
+  });
+
+  const resolvedGapIds = gapPass.summary?.resolvedGapIds || [];
+  const addedSourcesCount = gapPass.summary?.addedSourcesCount || 0;
+  const totalTokens =
+    (gapPass.summary?.decisionTokens || 0) + (gapPass.summary?.searchTokens || 0);
+
+  let syncedBundle: { conceptId: string; bundleFilePath: string } | null = null;
+  let a2uiHtmlPath: string | undefined;
+  let artifactHtmlPath: string | undefined;
+
+  if (resolvedGapIds.length > 0) {
+    fs.writeFileSync(researchFileTarget, gapPass.markdown, 'utf-8');
+    syncedBundle = syncRunToBundle(workspacePath, resolvedRunId);
+    const updatedDoc = parseOkfDocument(gapPass.markdown);
+    const sourcesCount = Array.isArray(updatedDoc.frontmatter?.sources)
+      ? updatedDoc.frontmatter.sources.length
+      : 0;
+    meta.stage1Telemetry = {
+      ...(meta.stage1Telemetry || {}),
+      inputTokens: (meta.stage1Telemetry?.inputTokens || 0) + gapPass.usage.inputTokens,
+      thoughtsTokens: (meta.stage1Telemetry?.thoughtsTokens || 0) + gapPass.usage.thoughtsTokens,
+      outputTokens: (meta.stage1Telemetry?.outputTokens || 0) + gapPass.usage.outputTokens,
+      totalTokens: (meta.stage1Telemetry?.totalTokens || 0) + gapPass.usage.totalTokens,
+      searchQueries: [
+        ...(Array.isArray(meta.stage1Telemetry?.searchQueries)
+          ? meta.stage1Telemetry.searchQueries
+          : []),
+        ...gapPass.searchQueries,
+      ],
+      sourcesCount,
+      gapResolution: gapPass.summary,
+    };
+    if (meta.okf) {
+      meta.okf.sourcesCount = sourcesCount;
+    }
+    fs.writeFileSync(metaPath, JSON.stringify(meta, null, 2), 'utf-8');
+
+    const bundleDir = path.join(workspacePath, 'bundle');
+    if (fs.existsSync(bundleDir)) {
+      generateBundleVisualization(bundleDir);
+    }
+    if (input.artifactDir) {
+      process.env.AGY_ARTIFACT_DIR = input.artifactDir;
+    }
+    const a2uiRes = generateA2uiSurface(resolvedRunId, {
+      workspaceRoot: workspacePath,
+      openBrowser: input.openBrowser,
+    });
+    a2uiHtmlPath = a2uiRes.htmlOutputPath;
+    artifactHtmlPath = a2uiRes.artifactHtmlPath;
+  }
+
+  return {
+    success: true,
+    runId: resolvedRunId,
+    outputPath: researchFileTarget,
+    candidateCount: candidates.length,
+    candidateIds: candidates.map((c) => c.id),
+    resolvedGapIds,
+    addedSourcesCount,
+    totalTokens,
+    ...(syncedBundle?.conceptId ? { bundleConceptId: syncedBundle.conceptId } : {}),
+    ...(a2uiHtmlPath ? { a2uiHtmlPath } : {}),
+    ...(artifactHtmlPath ? { artifactHtmlPath } : {}),
   };
 }
 

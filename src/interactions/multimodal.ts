@@ -884,6 +884,16 @@ export function splitTtsTranscriptIntoSafeChunks(
 }
 
 /**
+ * Default language-neutral verbatim-orthography cue attached by Stage 4 to non-English custom
+ * locked-voice (`voice_...`) synthesis turns when no situational acting style was specified.
+ * Prevents voice priors from substituting regional dialectal inflections or alternate-standard
+ * word endings on passages dense with regional place names while preserving the locked voice's
+ * `sample_audio` timbre and accent conditioning.
+ */
+export const DEFAULT_LOCKED_VOICE_VERBATIM_STYLE =
+  'verbatim word-exact formal articulation without regional dialectal inflections';
+
+/**
  * Strips redundant baseline studio-pacing or accent/language directives when synthesizing with a
  * custom locked `voice_...` / `voicekey_...` persona so `speech_metadata.style` never competes
  * with the voice's `sample_audio` conditioning reference, while preserving genuine situational cues

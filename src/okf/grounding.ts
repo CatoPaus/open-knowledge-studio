@@ -2580,6 +2580,10 @@ function pickPrimaryCellValueSpan(cleanCell: string): string {
     const pool = mainSpans.length > 0 ? mainSpans : spans;
     const rangeInPool = pool.find((s) => s.isCompositeRange);
     if (rangeInPool) return rangeInPool.val;
+    const clockEndpoints = pool.filter((s) => /^(?:[01]?\d|2[0-3])[:.][0-5]\d$/.test(s.val));
+    if (clockEndpoints.length === 2 && clockEndpoints[0].norm !== clockEndpoints[1].norm) {
+      return `${clockEndpoints[0].val.replace('.', ':')}–${clockEndpoints[1].val.replace('.', ':')}`;
+    }
     const numericInPool = pool.find((s) => /\d/.test(s.val));
     if (numericInPool) return numericInPool.val;
     return pool[0].val;
@@ -3630,9 +3634,18 @@ export function mergeStage1PublicGapAddendum(
     gap: OkfAdjudicationItem;
     bulletLine: string;
     plainNote: string;
+    selectedOptionValue?: string;
     citedIds: string[];
   }> = [];
   const seenGapIds = new Set<string>();
+
+  const normOptionCompare = (v: string): string =>
+    String(v || '')
+      .trim()
+      .replace(/^["'`«“]+|["'`»”]+$/g, '')
+      .replace(/[\u2012\u2013\u2014\u2212]/g, '-')
+      .replace(/\s+/g, ' ')
+      .toLowerCase();
 
   for (const rawLine of rewrittenAddBody.split(/\r?\n/)) {
     const trimmed = rawLine.trim();
@@ -3640,7 +3653,16 @@ export function mergeStage1PublicGapAddendum(
     const gapMatch = trimmed.match(/^(?:[-*+]|\d+[.)])?\s*\[GAP:([^\]]+)\]\s*(.+)$/i);
     if (!gapMatch) continue;
     const rawKey = gapMatch[1].trim();
-    const restText = gapMatch[2].trim();
+    let restText = gapMatch[2].trim();
+    let explicitSelectRaw = '';
+    const selectTagMatch = restText.match(/^\[SELECT:([^\]]+)\]\s*(.+)$/i);
+    if (selectTagMatch) {
+      explicitSelectRaw = selectTagMatch[1]
+        .trim()
+        .replace(/^["'`«“]+|["'`»”]+$/g, '')
+        .trim();
+      restText = selectTagMatch[2].trim();
+    }
     const matchedGap = candidateGaps.find((g) => matchesAdjudicationItemKey(g, rawKey));
     if (!matchedGap || seenGapIds.has(matchedGap.id)) continue;
 
@@ -3653,10 +3675,10 @@ export function mergeStage1PublicGapAddendum(
     );
     if (citedIds.length === 0) continue;
 
-    // Strip any unverified footnote token that did not resolve to baseSources
-    const cleanRest = restText.replace(/\[\^([A-Za-z0-9_\-]+)\]/g, (m, id) =>
-      validSourceIdSet.has(id) ? m : ''
-    );
+    // Strip any unverified footnote token that did not resolve to baseSources (and any duplicate inline [SELECT:...] tag)
+    const cleanRest = restText
+      .replace(/^\[SELECT:[^\]]+\]\s*/i, '')
+      .replace(/\[\^([A-Za-z0-9_\-]+)\]/g, (m, id) => (validSourceIdSet.has(id) ? m : ''));
     let rawPlain = cleanRest
       .replace(/\[\^[A-Za-z0-9_\-]+\]/g, '')
       .replace(/\*\*/g, '')
@@ -3694,17 +3716,86 @@ export function mergeStage1PublicGapAddendum(
             : `${plainNote.slice(0, maxNoteLen - 2).trim()}…`;
     }
 
+    let selectedOptionValue: string | undefined;
+    if (
+      matchedGap.kind === 'select-value' &&
+      Array.isArray(matchedGap.options) &&
+      matchedGap.options.length > 0
+    ) {
+      const normExplicit = normOptionCompare(explicitSelectRaw);
+      const isNoSingleOption = /^(?:none|both|dual|n\/a)$/i.test(normExplicit);
+      if (normExplicit && !isNoSingleOption) {
+        const exactOpt = matchedGap.options.find(
+          (o) =>
+            normOptionCompare(o.value) === normExplicit ||
+            normOptionCompare(o.label) === normExplicit
+        );
+        if (exactOpt) {
+          selectedOptionValue = exactOpt.value;
+        } else {
+          const partialMatches = matchedGap.options.filter((o) => {
+            const nv = normOptionCompare(o.value);
+            return (
+              nv.length >= 2 &&
+              (nv.includes(normExplicit) || normExplicit.includes(nv))
+            );
+          });
+          if (partialMatches.length === 1) {
+            selectedOptionValue = partialMatches[0].value;
+          }
+        }
+      } else if (!normExplicit) {
+        const normNote = normOptionCompare(plainNote);
+        const mentionedOpts = matchedGap.options.filter((o) => {
+          const nv = normOptionCompare(o.value);
+          return nv.length >= 3 && normNote.includes(nv);
+        });
+        if (mentionedOpts.length === 1) {
+          selectedOptionValue = mentionedOpts[0].value;
+        }
+      }
+    }
+
     seenGapIds.add(matchedGap.id);
     verifiedGapEntries.push({
       gap: matchedGap,
       bulletLine: `> - ${cleanRest}`,
       plainNote,
+      ...(selectedOptionValue ? { selectedOptionValue } : {}),
       citedIds,
     });
   }
 
   if (verifiedGapEntries.length === 0) {
     return { markdown: baseMarkdown, resolvedGapIds: [], addedSourcesCount: 0 };
+  }
+
+  // Preserve any previously auto-resolved gap addendum bullets across incremental `--resolve-gaps` re-runs,
+  // replacing in-place only bullets whose item title matches a newly resolved entry.
+  const normGapTitleKey = (s: string): string =>
+    String(s || '')
+      .toLowerCase()
+      .replace(/[`*_~[\]()]/g, '')
+      .replace(/[^\p{L}\p{N}]+/gu, ' ')
+      .trim();
+  const replacedTitleKeys = new Set<string>(
+    verifiedGapEntries
+      .map((e) => normGapTitleKey(e.gap.title))
+      .filter(Boolean)
+  );
+  const preservedPriorBullets: string[] = [];
+  const existingAddendumRe =
+    /<!-- okf:gap-addendum-start -->([\s\S]*?)<!-- okf:gap-addendum-end -->/g;
+  let existingMatch: RegExpExecArray | null;
+  while ((existingMatch = existingAddendumRe.exec(String(baseDoc.body || ''))) !== null) {
+    for (const prevLn of existingMatch[1].split(/\r?\n/)) {
+      const trimPrev = prevLn.trim();
+      if (!/^>\s*-\s+/.test(trimPrev)) continue;
+      const boldLead = trimPrev.match(/^>\s*-\s*\*\*([^*]+?)(?::)?\*\*/);
+      const prevTitleKey = boldLead ? normGapTitleKey(boldLead[1]) : '';
+      if (prevTitleKey && replacedTitleKeys.has(prevTitleKey)) continue;
+      preservedPriorBullets.push(trimPrev);
+    }
   }
 
   const strippedBaseBody = String(baseDoc.body || '').replace(
@@ -3740,6 +3831,7 @@ export function mergeStage1PublicGapAddendum(
   const addendumBlock = [
     '',
     '<!-- okf:gap-addendum-start -->',
+    ...preservedPriorBullets,
     ...verifiedGapEntries.map((e) => e.bulletLine),
     '<!-- okf:gap-addendum-end -->',
     '',
@@ -3779,12 +3871,21 @@ export function mergeStage1PublicGapAddendum(
     parseValidIsoTimestamp(nowIso) || new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
   const actorTag = normalizeOkfActor(`icm-stage1-gap-resolver/${actorModel}`, 'icm-stage1');
   const resolveMap: Record<string, string> = {};
+  const noteMap: Record<string, string> = {};
   for (const entry of verifiedGapEntries) {
-    resolveMap[entry.gap.id] = entry.plainNote || 'Verified via public sources';
+    if (entry.selectedOptionValue) {
+      resolveMap[entry.gap.id] = entry.selectedOptionValue;
+      if (entry.plainNote) {
+        noteMap[entry.gap.id] = entry.plainNote;
+      }
+    } else {
+      resolveMap[entry.gap.id] = entry.plainNote || 'Verified via public sources';
+    }
   }
 
   const applied = applyIntermissionAdjudications(serializeOkfDocument(baseDoc), {
     resolveMap,
+    ...(Object.keys(noteMap).length > 0 ? { noteMap } : {}),
     actor: actorTag,
     nowIso: effectiveNow,
   });

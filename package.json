@@ -21,6 +21,7 @@
     "cli:stage2": "node --env-file-if-exists=.env.local bin/oks.mjs --stage2",
     "cli:stage3": "node --env-file-if-exists=.env.local bin/oks.mjs --stage3",
     "cli:stage4": "node --env-file-if-exists=.env.local bin/oks.mjs --stage4",
+    "cli:resolve-gaps": "node --env-file-if-exists=.env.local bin/oks.mjs --resolve-gaps",
     "cli:verify": "node --env-file-if-exists=.env.local bin/oks.mjs --verify",
     "cli:viz": "node --env-file-if-exists=.env.local bin/oks.mjs --viz",
     "cli:a2ui": "node --env-file-if-exists=.env.local bin/oks.mjs --a2ui",

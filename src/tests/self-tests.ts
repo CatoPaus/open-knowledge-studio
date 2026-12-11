@@ -4,12 +4,12 @@ import * as os from 'os';
 import { execFileSync, spawnSync } from 'child_process';
 import { fileURLToPath } from 'url';
 
-import { DECISIONS_API_URL, DEFAULT_EN_UI_LOCALE, DEFAULT_ICM_LOCALE, GEMINI_4_CARBON_MODEL, GEMINI_4_HYDROGEN_MODEL, GEMINI_4_NEON_MODEL, GEMINI_DECISION_MODEL, GEMINI_FLASH_TTS_MODEL, GEMINI_NANO_BANANA_MODEL, type IcmLocalePack, MAX_TTS_CHARS_PER_CALL, VOICES_API_URL, buildGoogleDecisionsRequestBody, buildInteractionInputSteps, buildJevDecisionsRequestBody, buildOpenAiDecisionsRequestBody, buildVoiceLockQaSpec, clampThinkingLevelForModel, computeVoiceLockFingerprint, condenseVoiceDesignPromptForRetry, createPromptedVoice, deleteStoredVoice, detectMediaMimeAndExtension, ensureWorkspaceLockedVoice, evaluateDecisions, evaluateVoiceLockQaAnswers, generateFlashTtsAudioInteraction, getPrebuiltStudioVoiceProfile, inferBcp47LanguageCode, isCustomVoiceId, isPrebuiltStudioVoiceName, loadDotEnvIfExists, loadStagePromptContract, loadWorkspaceLocale, mergeIcmLocalePack, normalizeDecisionAnswers, normalizeGemini4ModelId, parseWavMetadata, renderPromptTemplate, resampleWav16BitMono, resolveOksModelStack, resolveWorkspaceLocalePath, routeStageComputeWithDecision, saveWorkspaceLocale, selectGemini4TierModel, splitTtsTranscriptIntoSafeChunks, streamGemini4Interaction, supportsMidConversationSystemInput, sanitizeStyleForLockedVoice, wrapPcm16InWavHeader } from '../interactions/index.js';
+import { DECISIONS_API_URL, DEFAULT_EN_UI_LOCALE, DEFAULT_ICM_LOCALE, DEFAULT_LOCKED_VOICE_VERBATIM_STYLE, GEMINI_4_CARBON_MODEL, GEMINI_4_HYDROGEN_MODEL, GEMINI_4_NEON_MODEL, GEMINI_DECISION_MODEL, GEMINI_FLASH_TTS_MODEL, GEMINI_NANO_BANANA_MODEL, INTERACTIONS_API_URL, type IcmLocalePack, MAX_TTS_CHARS_PER_CALL, VOICES_API_URL, buildGoogleDecisionsRequestBody, buildInteractionInputSteps, buildJevDecisionsRequestBody, buildOpenAiDecisionsRequestBody, buildVoiceLockQaSpec, clampThinkingLevelForModel, computeVoiceLockFingerprint, condenseVoiceDesignPromptForRetry, createPromptedVoice, deleteStoredVoice, detectMediaMimeAndExtension, ensureWorkspaceLockedVoice, evaluateDecisions, evaluateVoiceLockQaAnswers, generateFlashTtsAudioInteraction, getPrebuiltStudioVoiceProfile, inferBcp47LanguageCode, isCustomVoiceId, isPrebuiltStudioVoiceName, loadDotEnvIfExists, loadStagePromptContract, loadWorkspaceLocale, mergeIcmLocalePack, normalizeDecisionAnswers, normalizeGemini4ModelId, parseWavMetadata, renderPromptTemplate, resampleWav16BitMono, resolveOksModelStack, resolveWorkspaceLocalePath, routeStageComputeWithDecision, saveWorkspaceLocale, selectGemini4TierModel, splitTtsTranscriptIntoSafeChunks, streamGemini4Interaction, supportsMidConversationSystemInput, sanitizeStyleForLockedVoice, wrapPcm16InWavHeader } from '../interactions/index.js';
 import { type OkfAdjudicationItem, appendBundleLog, applyIntermissionAdjudications, cleanGroundingLinks, curateOkfSources, decodeHtmlEntities, enrichBareDomainSourceTitle, extractHtmlModifiedFromSnippet, extractHtmlTitleFromSnippet, extractIntermissionAdjudications, extractPdfModifiedFromLatin1, findTrailingRelatedConceptsHeadingIndex, formatSourceUrlMiddleEllipsis, generateSourceSlugId, getCanonicalSourceDedupeKeys, getOkfTrustTier, healOrphanOkfFootnotes, inferSourceMimeTypeFromUrl, injectBidirectionalBundleLinks, inspectReferenceExtractionIntegrity, inspectSourceDomainProvenance, isDynamicClockEchoLastModified, isInternalConceptLinkBullet, isLowSignalGroundingUrl, isMultiRecordArchiveUrl, isOkfBlank, isOkfStale, isOkfStatusCurrent, isPdfBlockedByBrowserCsp, mergeConceptDocuments, mergeStage1PublicGapAddendum, normalizeCanonicalSourceUrl, normalizeHttpMimeType, normalizeOkfActor, normalizeOkfSources, normalizeOkfTags, parseOkfDocument, parseOkfTimestampMs, parsePdfDateToIso, regenerateBundleIndexes, resolveRedirect, sanitizeDominantScriptBpeOutliers, serializeOkfDocument, shouldUpgradeSourceTitle, stripTrailingEmptyCitationSection, stripTrailingPortalViewChrome, syncRunToBundle, transliterateNordicAscii, truncateSlugAtWordBoundary, validateOkfBundle } from '../okf/index.js';
 import { OKF_VIZ_CSS, OKF_VIZ_JS, detectIcmDomainMode, detectIcmLanguage, generateBundleVisualization, walkBundleConcepts } from '../viz/index.js';
 import { A2UI_BASIC_CATALOG_ID, A2UI_ICM_CATALOG_ID, A2UI_STUDIO_CSS, A2UI_STUDIO_JS, type A2uiEnvelopeMessage, type A2uiUpdateComponentsMessage, type A2uiUpdateDataModelMessage, DEFAULT_MAX_ARTIFACT_AUDIO_BYTES, cleanChecklistLabel, closeActiveA2uiPingPongListener, extractChecklistGroupsFromMarkdown, extractDiagramsFromMarkdown, generateA2uiSurface, hasAntigravityBrowserCapability, isAllowedA2uiMediaUrl, normalizeStage2ForA2ui, setJsonPointer, startA2uiPingPongListener, syncA2uiToArtifactDir, validateA2uiSurfaceMessages } from '../a2ui/index.js';
 import { checkOkfBundleDrift, checkUpstreamSpecs, computeNormalizedSourceSha256, formatIcmPipelineStatus, formatOkfBundleDrift, getIcmPipelineStatus, getOkfBundleInventory, validateIcmWorkspace } from '../ops/index.js';
-import { type VerifyOkfOptions, buildDefaultVoiceLockPrompt, buildStage2AdjudicationsPreamble, classifyBlockRegisterHeuristic, directSemanticDualVoiceAssignment, enforceSemanticDualVoiceSlotBalance, ensureWorkspaceLocaleConfig, extractAttestedDottedAbbreviations, loadWorkspaceLayers, loadWorkspaceLayersWithDecisionRanking, mergeConsecutiveSpeakerTurns, prepareTextForStudioTts, resolveDownstreamRunId, resolveStage4LanguageCode, resolveStage4VoiceDesignPrompt, runStage1Flow, runStage2Flow, runStage3Flow, runStage4Flow, sanitizeSpokenJson, sanitizeTtsStyleInstruction, segmentStage4DialogueTurns, verifyOkfConcept } from '../pipeline/index.js';
+import { type VerifyOkfOptions, buildDefaultVoiceLockPrompt, buildStage2AdjudicationsPreamble, classifyBlockRegisterHeuristic, directSemanticDualVoiceAssignment, enforceSemanticDualVoiceSlotBalance, ensureWorkspaceLocaleConfig, extractAttestedDottedAbbreviations, loadWorkspaceLayers, loadWorkspaceLayersWithDecisionRanking, mergeConsecutiveSpeakerTurns, prepareTextForStudioTts, resolveDownstreamRunId, resolveStage1PublicGapsFlow, resolveStage4LanguageCode, resolveStage4VoiceDesignPrompt, runStage1Flow, runStage2Flow, runStage3Flow, runStage4Flow, sanitizeSpokenJson, sanitizeTtsStyleInstruction, segmentStage4DialogueTurns, selectStage1GapCandidates, verifyOkfConcept } from '../pipeline/index.js';
 
 const NB_NO_TEST_LOCALE: Partial<IcmLocalePack> = {
   bcp47: 'nb-NO',
@@ -14004,6 +14004,298 @@ export async function runIcmSelfTests(): Promise<{ passed: number }> {
           p9tQuizNorm.quiz[3]?.options.length === 2 &&
           p9tQuizNorm.quiz[3]?.correctValue === '2',
         `P9.t enforces scroll-safe FlowDiagram flex alignment in studio.css + viz.css and prunes blank/whitespace quiz distractors while preserving correctValue index/label alignment (quiz=${JSON.stringify(p9tQuizNorm.quiz)})`
+      );
+    }
+
+    // P9.u: Locked-voice verbatim orthography cue (`DEFAULT_LOCKED_VOICE_VERBATIM_STYLE`) in Stage 4 +
+    // Post-discovery `select-value` conflict tie-breaking, incremental `mergeStage1PublicGapAddendum`, and `resolveStage1PublicGapsFlow` (`--resolve-gaps`)
+    {
+      const p9uConflictMd = [
+        '---',
+        'type: Research Concept',
+        'title: "Operating Hours and Contact Conflict Test"',
+        'description: "Tests Turn-2 select-value conflict tie-breaking and incremental gap re-runs."',
+        'tags: [operations, compliance]',
+        'status: draft',
+        'generated:',
+        '  by: agent:gemini-4-neon',
+        '  at: 2026-12-11T08:00:00Z',
+        'sources:',
+        '  - id: main-page',
+        '    title: "Main Facility Page"',
+        '    resource: "https://municipality.example.org/facility"',
+        '    x-http-status: 200',
+        '  - id: contact-page',
+        '    title: "Facility Contact Page"',
+        '    resource: "https://municipality.example.org/facility-contact"',
+        '    x-http-status: 200',
+        '  - id: playground-reg',
+        '    title: "Playground Safety Regulation"',
+        '    resource: "https://statutes.example.org/playground"',
+        '    x-http-status: 200',
+        '---',
+        '# Operating Hours and Contact Conflict Test',
+        '',
+        'Grounded overview citing all initial sources[^main-page] [^contact-page] [^playground-reg].',
+        '',
+        '## 9. Kildeavvik og åpne verifiseringspunkter (Intermission)',
+        '',
+        '### 9.1 Kildeavvik mellom offentlige nettsider',
+        '',
+        '| Tema | Kilde A | Kilde B | Behov for avklaring før Stage 2 |',
+        '| --- | --- | --- | --- |',
+        '| **Åpningstid ved virksomheten** | Hovedsiden oppgir åpning `07:00` og stengetid **`16:30`**[^main-page]. | Kontaktsiden oppgir **`07:00–17:00`**[^contact-page]. | Bekreft gjeldende vedtektsfestet åpningstid. |',
+        '| **Telefonnummer til virksomheten** | Hovedsiden oppgir **`40 02 13 91`**[^main-page]. | Kontaktsiden oppgir **`916 21 606`**[^contact-page]. | Avklar sentralbord vs. vakttelefon. |',
+        '',
+        '### 9.2 Åpne punkter som krever ytterligere sjekk',
+        '',
+        '1. **Anerkjente lekeplassnormer**: Forskriften viser til anerkjente normer[^playground-reg].',
+        '2. **Intern radonprotokoll**: Siste lokale målelogg på stedet må bekreftes lokalt.',
+        '',
+        '[^main-page]: Main Facility Page',
+        '[^contact-page]: Facility Contact Page',
+        '[^playground-reg]: Playground Safety Regulation',
+        '',
+      ].join('\n');
+
+      const p9uDoc0 = parseOkfDocument(p9uConflictMd);
+      const p9uCandidates0 = selectStage1GapCandidates(p9uDoc0);
+
+      // Pass 1: resolve only the open-gap standard (`item-3`)
+      const pass1Addendum = [
+        '---',
+        'sources:',
+        '  - id: dsb-norms',
+        '    title: "National Safety Directorate — Recognized Norms"',
+        '    resource: "https://safety.example.org/norms"',
+        '---',
+        `- [GAP:${p9uCandidates0[2]?.id}] **Anerkjente lekeplassnormer:** Tilsynsmyndigheten bekrefter at NS-EN 1176 og NS-EN 1177 er de anerkjente normene[^dsb-norms].`,
+        '',
+        '[^dsb-norms]: National Safety Directorate — Recognized Norms',
+      ].join('\n');
+      const pass1Merged = mergeStage1PublicGapAddendum(
+        p9uConflictMd,
+        pass1Addendum,
+        p9uCandidates0,
+        'gemini-4-neon',
+        '2026-12-11T08:05:00Z'
+      );
+
+      // Pass 2 (incremental re-run): remaining candidates must exclude already-resolved `item-3` and resolve `select-value` conflicts (`[SELECT:07:00-16:30]` + `[SELECT:NONE]`) without dropping Pass 1's addendum bullet or footnote!
+      const p9uDoc1 = parseOkfDocument(pass1Merged.markdown);
+      const p9uRemainingCandidates = selectStage1GapCandidates(p9uDoc1);
+      const pass2Addendum = [
+        '---',
+        'sources:',
+        '  - id: national-dir',
+        '    title: "National Kindergarten Directory"',
+        '    resource: "https://directory.example.org/unit"',
+        '---',
+        `- [GAP:${p9uCandidates0[0]?.id}] [SELECT:07:00-16:30] **Åpningstid ved virksomheten:** Nasjonalt register og gjeldende vedtekter bekrefter at åpningstiden ble endret fra 07:00–17:00 til 07:00–16:30 fra 1. juni 2025[^national-dir].`,
+        `- [GAP:${p9uCandidates0[1]?.id}] [SELECT:NONE] **Telefonnummer til virksomheten:** Nasjonalt register oppgir 40 02 13 91 som hovednummer mens 916 21 606 er styrers direkte vaktnummer[^national-dir].`,
+        '',
+        '[^national-dir]: National Kindergarten Directory',
+      ].join('\n');
+      const pass2Merged = mergeStage1PublicGapAddendum(
+        pass1Merged.markdown,
+        pass2Addendum,
+        p9uRemainingCandidates,
+        'gemini-4-neon',
+        '2026-12-11T08:10:00Z'
+      );
+      const p9uDoc2 = parseOkfDocument(pass2Merged.markdown);
+      const p9uAdjs2 = extractIntermissionAdjudications(p9uDoc2);
+
+      // Verify `resolveStage1PublicGapsFlow` dryRun + Stage 4 `DEFAULT_LOCKED_VOICE_VERBATIM_STYLE` attachment on non-English locked voices
+      const tmpP9uRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'icm-p9u-'));
+      const origFetchP9u = globalThis.fetch;
+      const prevKeyP9u = process.env.GEMINI_API_KEY;
+      process.env.GEMINI_API_KEY = 'test-p9u-key';
+      let dryGapRes: Awaited<ReturnType<typeof resolveStage1PublicGapsFlow>> | undefined;
+      const capturedStage4Styles: Array<string | null> = [];
+      try {
+        const wsDir = path.join(tmpP9uRoot, 'workspace');
+        const promptsDir = path.join(tmpP9uRoot, 'prompts');
+        const runId = 'p9u-run-1797000000000';
+        const s1OutDir = path.join(wsDir, 'runs', runId, 'stages', '01_research', 'output');
+        const s2OutDir = path.join(wsDir, 'runs', runId, 'stages', '02_script', 'output');
+        fs.mkdirSync(s1OutDir, { recursive: true });
+        fs.mkdirSync(s2OutDir, { recursive: true });
+        fs.mkdirSync(path.join(wsDir, '_config'), { recursive: true });
+        fs.mkdirSync(promptsDir, { recursive: true });
+        fs.writeFileSync(path.join(s1OutDir, 'research_summary.md'), pass1Merged.markdown, 'utf-8');
+        fs.writeFileSync(
+          path.join(wsDir, 'runs', runId, 'meta.json'),
+          JSON.stringify({ runId, topic: 'Operating Hours Test', model: GEMINI_4_NEON_MODEL }, null, 2),
+          'utf-8'
+        );
+        dryGapRes = await resolveStage1PublicGapsFlow({
+          workspaceRoot: wsDir,
+          runId,
+          dryRun: true,
+        });
+
+        fs.writeFileSync(
+          path.join(s2OutDir, 'script_draft.json'),
+          JSON.stringify({
+            title: 'Uteområde og brannvern',
+            scriptBody: 'Uteområdet rundt Askvegen 463 har lekeapparater og turmuligheter.',
+            trainingModules: [
+              {
+                moduleNumber: 1,
+                title: 'Modul 1',
+                narration: 'Skriftlige branninstrukser er ikke nok, og ansatte gjennomfører praktiske øvelser.',
+                actionItem: 'Kontroller rømningsveier før utetiden i dag.',
+              },
+            ],
+          }),
+          'utf-8'
+        );
+        fs.writeFileSync(
+          path.join(promptsDir, '04_audio.md'),
+          [
+            '---',
+            'model: gemini-3.8-flash-tts',
+            'languageCode: "nb-NO"',
+            'dialogueMode: "semantic"',
+            'primarySpeaker: "Veileder"',
+            'primaryVoice: "Sulafat"',
+            'secondarySpeaker: "Spesialist"',
+            'secondaryVoice: "Charon"',
+            'audioMimeType: "audio/wav"',
+            'sampleRate: 24000',
+            'output:',
+            '  format: audio',
+            '---',
+            '',
+          ].join('\n'),
+          'utf-8'
+        );
+        const p9uPrompt1 = buildDefaultVoiceLockPrompt('Sulafat', 'nb-NO');
+        const p9uPrompt2 = buildDefaultVoiceLockPrompt('Charon', 'nb-NO');
+        fs.writeFileSync(
+          path.join(wsDir, '_config', 'voice_locks.json'),
+          JSON.stringify(
+            {
+              version: 1,
+              voices: [
+                {
+                  fingerprint: computeVoiceLockFingerprint({
+                    model: GEMINI_FLASH_TTS_MODEL,
+                    baseVoice: 'Sulafat',
+                    languageCode: 'nb-NO',
+                    voiceDesignPrompt: p9uPrompt1,
+                  }),
+                  voiceId: 'voice_p9ulocked_sulafat',
+                  baseVoice: 'Sulafat',
+                  languageCode: 'nb-NO',
+                  model: GEMINI_FLASH_TTS_MODEL,
+                  voiceDesignPrompt: p9uPrompt1,
+                },
+                {
+                  fingerprint: computeVoiceLockFingerprint({
+                    model: GEMINI_FLASH_TTS_MODEL,
+                    baseVoice: 'Charon',
+                    languageCode: 'nb-NO',
+                    voiceDesignPrompt: p9uPrompt2,
+                  }),
+                  voiceId: 'voice_p9ulocked_charon',
+                  baseVoice: 'Charon',
+                  languageCode: 'nb-NO',
+                  model: GEMINI_FLASH_TTS_MODEL,
+                  voiceDesignPrompt: p9uPrompt2,
+                },
+              ],
+            },
+            null,
+            2
+          ),
+          'utf-8'
+        );
+        const dummyTtsWav = wrapPcm16InWavHeader(Buffer.alloc(1200, 0), 24000, 1);
+        globalThis.fetch = (async (reqInput: RequestInfo | URL, reqInit?: RequestInit) => {
+          const u = String(reqInput);
+          const m = (reqInit?.method || 'GET').toUpperCase();
+          if (u.startsWith(`${VOICES_API_URL}/voice_p9ulocked_`) && m === 'GET') {
+            return new Response(JSON.stringify({ id: u.split('/').pop() }), {
+              status: 200,
+              headers: { 'content-type': 'application/json' },
+            });
+          }
+          if (u === DECISIONS_API_URL && m === 'POST') {
+            return new Response(
+              JSON.stringify({
+                model: GEMINI_DECISION_MODEL,
+                answers: {
+                  overview__b0: { choice: 'primary', confidence: 0.9 },
+                  module_01__b0: { choice: 'secondary', confidence: 0.92 },
+                  module_01__b1: { choice: 'primary', confidence: 0.91 },
+                },
+                usage: { total_input_tokens: 50, total_output_tokens: 0, total_tokens: 50 },
+              }),
+              { status: 200, headers: { 'content-type': 'application/json' } }
+            );
+          }
+          if (u === INTERACTIONS_API_URL && m === 'POST') {
+            const parsedBody = JSON.parse(String(reqInit?.body || '{}'));
+            const firstContent = parsedBody?.input?.[0]?.content?.[0];
+            const st = firstContent?.annotations?.[0]?.style ?? null;
+            capturedStage4Styles.push(st);
+            return new Response(
+              JSON.stringify({
+                id: 'int_p9u_tts',
+                status: 'completed',
+                steps: [
+                  {
+                    type: 'model_output',
+                    content: [{ type: 'audio', mime_type: 'audio/wav', data: dummyTtsWav.toString('base64') }],
+                  },
+                ],
+                usage: { total_input_tokens: 40, total_output_tokens: 60, total_tokens: 100 },
+              }),
+              { status: 200, headers: { 'content-type': 'application/json' } }
+            );
+          }
+          throw new Error(`Unexpected fetch in P9.u: ${m} ${u}`);
+        }) as typeof fetch;
+
+        await runStage4Flow({
+          workspaceRoot: wsDir,
+          runId,
+          promptDir: promptsDir,
+          concurrency: 1,
+        });
+      } finally {
+        globalThis.fetch = origFetchP9u;
+        if (prevKeyP9u === undefined) delete process.env.GEMINI_API_KEY;
+        else process.env.GEMINI_API_KEY = prevKeyP9u;
+        fs.rmSync(tmpP9uRoot, { recursive: true, force: true });
+      }
+
+      assert(
+        sanitizeStyleForLockedVoice(DEFAULT_LOCKED_VOICE_VERBATIM_STYLE) ===
+          DEFAULT_LOCKED_VOICE_VERBATIM_STYLE &&
+          capturedStage4Styles.length === 3 &&
+          capturedStage4Styles.every((st) => st === DEFAULT_LOCKED_VOICE_VERBATIM_STYLE) &&
+          p9uCandidates0.length === 4 &&
+          p9uCandidates0[0]?.kind === 'select-value' &&
+          p9uCandidates0[1]?.kind === 'select-value' &&
+          p9uCandidates0[2]?.kind === 'open-gap' &&
+          p9uRemainingCandidates.length === 3 &&
+          !p9uRemainingCandidates.some((c) => c.id === p9uCandidates0[2]?.id) &&
+          dryGapRes?.candidateCount === 3 &&
+          p9uAdjs2[0]?.status === 'resolved' &&
+          p9uAdjs2[0]?.selected === '07:00–16:30' &&
+          Boolean(p9uAdjs2[0]?.note?.includes('1. juni 2025')) &&
+          p9uAdjs2[1]?.status === 'resolved' &&
+          Boolean(p9uAdjs2[1]?.selected?.includes('40 02 13 91')) &&
+          p9uAdjs2[2]?.status === 'resolved' &&
+          p9uAdjs2[3]?.status === 'check-later' &&
+          pass2Merged.markdown.includes('NS-EN 1176 og NS-EN 1177') &&
+          pass2Merged.markdown.includes('[^dsb-norms]: National Safety Directorate') &&
+          pass2Merged.markdown.includes('[^national-dir]: National Kindergarten Directory') &&
+          !pass2Merged.markdown.includes('[SELECT:'),
+        `P9.u attaches DEFAULT_LOCKED_VOICE_VERBATIM_STYLE to non-English locked-voice Stage 4 turns, includes select-value conflicts in gap candidates, matches [SELECT:...] option values with note preservation, and preserves prior gap-addendum bullets across incremental --resolve-gaps runs (styles=${JSON.stringify(capturedStage4Styles)}, adjs2=${JSON.stringify(p9uAdjs2)})`
       );
     }
   }

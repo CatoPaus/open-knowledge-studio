@@ -106,6 +106,11 @@ After `--stage1` completes:
      npm run cli:verify -- <runId> --by "icm-co-architect/gemini-4" --replace-source <oldId=activeId_or_canonical_URL> [--reject-source <oldId>] --artifact-dir "<artifactDir>"
      # (or in Plugin Mode: node "<pluginRoot>/bin/oks.mjs" --cwd "<projectDir>" --verify <runId> ...)
      ```
+   - **Targeted Post-Context Conflict & Gap Re-Run (`cli:resolve-gaps`):** Stage 1 automatically runs Checkpoint 1.5 across both `select-value` source conflicts and `open-gap` items using Turn 1's discovered identifiers and conflicting values. Whenever unresolved public discrepancies or open gaps still remain after adding new `bundle/references/*.md` records or spotting extra context during pre-Intermission review, re-run ONLY the targeted conflict/gap resolver (~15s, ~6k–10k tokens instead of re-running Stage 1):
+     ```bash
+     npm run cli:resolve-gaps -- <runId> [--item <id1,id2>] [--hint "<targeted lookup context>"] --artifact-dir "<artifactDir>"
+     # (or in Plugin Mode: node "<pluginRoot>/bin/oks.mjs" --cwd "<projectDir>" --resolve-gaps <runId> ...)
+     ```
 3. **Post-Intermission Source Curation & Conflict Adjudication (`human-reviewed`):**
    - In Intermission Studio (`a2ui_studio.html`), interactive Section 6 conflict/discrepancy cards allow the human reviewer to approve source switches (`source-switch`), select the authoritative value between conflicting sources (`select-value`), or mark open gaps to check later (`open-gap` -> `check-later`) with optional reviewer notes.
    - When Ping-Pong wakes up from **`🚀 Approve & Send to AGY`**, apply all curated source and adjudication flags in `<50ms` at zero LLM token cost:
