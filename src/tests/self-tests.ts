@@ -6,7 +6,7 @@ import { fileURLToPath } from 'url';
 
 import { DECISIONS_API_URL, DEFAULT_EN_UI_LOCALE, DEFAULT_ICM_LOCALE, GEMINI_4_CARBON_MODEL, GEMINI_4_HYDROGEN_MODEL, GEMINI_4_NEON_MODEL, GEMINI_DECISION_MODEL, GEMINI_FLASH_TTS_MODEL, GEMINI_NANO_BANANA_MODEL, type IcmLocalePack, MAX_TTS_CHARS_PER_CALL, VOICES_API_URL, buildGoogleDecisionsRequestBody, buildInteractionInputSteps, buildJevDecisionsRequestBody, buildOpenAiDecisionsRequestBody, buildVoiceLockQaSpec, clampThinkingLevelForModel, computeVoiceLockFingerprint, condenseVoiceDesignPromptForRetry, createPromptedVoice, deleteStoredVoice, detectMediaMimeAndExtension, ensureWorkspaceLockedVoice, evaluateDecisions, evaluateVoiceLockQaAnswers, generateFlashTtsAudioInteraction, getPrebuiltStudioVoiceProfile, inferBcp47LanguageCode, isCustomVoiceId, isPrebuiltStudioVoiceName, loadDotEnvIfExists, loadStagePromptContract, loadWorkspaceLocale, mergeIcmLocalePack, normalizeDecisionAnswers, normalizeGemini4ModelId, parseWavMetadata, renderPromptTemplate, resampleWav16BitMono, resolveOksModelStack, resolveWorkspaceLocalePath, routeStageComputeWithDecision, saveWorkspaceLocale, selectGemini4TierModel, splitTtsTranscriptIntoSafeChunks, streamGemini4Interaction, supportsMidConversationSystemInput, sanitizeStyleForLockedVoice, wrapPcm16InWavHeader } from '../interactions/index.js';
 import { type OkfAdjudicationItem, appendBundleLog, applyIntermissionAdjudications, cleanGroundingLinks, curateOkfSources, decodeHtmlEntities, enrichBareDomainSourceTitle, extractHtmlModifiedFromSnippet, extractHtmlTitleFromSnippet, extractIntermissionAdjudications, extractPdfModifiedFromLatin1, findTrailingRelatedConceptsHeadingIndex, formatSourceUrlMiddleEllipsis, generateSourceSlugId, getCanonicalSourceDedupeKeys, getOkfTrustTier, healOrphanOkfFootnotes, inferSourceMimeTypeFromUrl, injectBidirectionalBundleLinks, inspectReferenceExtractionIntegrity, inspectSourceDomainProvenance, isDynamicClockEchoLastModified, isInternalConceptLinkBullet, isLowSignalGroundingUrl, isMultiRecordArchiveUrl, isOkfBlank, isOkfStale, isOkfStatusCurrent, isPdfBlockedByBrowserCsp, mergeConceptDocuments, mergeStage1PublicGapAddendum, normalizeCanonicalSourceUrl, normalizeHttpMimeType, normalizeOkfActor, normalizeOkfSources, normalizeOkfTags, parseOkfDocument, parseOkfTimestampMs, parsePdfDateToIso, regenerateBundleIndexes, resolveRedirect, sanitizeDominantScriptBpeOutliers, serializeOkfDocument, shouldUpgradeSourceTitle, stripTrailingEmptyCitationSection, stripTrailingPortalViewChrome, syncRunToBundle, transliterateNordicAscii, truncateSlugAtWordBoundary, validateOkfBundle } from '../okf/index.js';
-import { OKF_VIZ_JS, detectIcmDomainMode, detectIcmLanguage, generateBundleVisualization, walkBundleConcepts } from '../viz/index.js';
+import { OKF_VIZ_CSS, OKF_VIZ_JS, detectIcmDomainMode, detectIcmLanguage, generateBundleVisualization, walkBundleConcepts } from '../viz/index.js';
 import { A2UI_BASIC_CATALOG_ID, A2UI_ICM_CATALOG_ID, A2UI_STUDIO_CSS, A2UI_STUDIO_JS, type A2uiEnvelopeMessage, type A2uiUpdateComponentsMessage, type A2uiUpdateDataModelMessage, DEFAULT_MAX_ARTIFACT_AUDIO_BYTES, cleanChecklistLabel, closeActiveA2uiPingPongListener, extractChecklistGroupsFromMarkdown, extractDiagramsFromMarkdown, generateA2uiSurface, hasAntigravityBrowserCapability, isAllowedA2uiMediaUrl, normalizeStage2ForA2ui, setJsonPointer, startA2uiPingPongListener, syncA2uiToArtifactDir, validateA2uiSurfaceMessages } from '../a2ui/index.js';
 import { checkOkfBundleDrift, checkUpstreamSpecs, computeNormalizedSourceSha256, formatIcmPipelineStatus, formatOkfBundleDrift, getIcmPipelineStatus, getOkfBundleInventory, validateIcmWorkspace } from '../ops/index.js';
 import { type VerifyOkfOptions, buildDefaultVoiceLockPrompt, buildStage2AdjudicationsPreamble, classifyBlockRegisterHeuristic, directSemanticDualVoiceAssignment, enforceSemanticDualVoiceSlotBalance, ensureWorkspaceLocaleConfig, extractAttestedDottedAbbreviations, loadWorkspaceLayers, loadWorkspaceLayersWithDecisionRanking, mergeConsecutiveSpeakerTurns, prepareTextForStudioTts, resolveDownstreamRunId, resolveStage4LanguageCode, resolveStage4VoiceDesignPrompt, runStage1Flow, runStage2Flow, runStage3Flow, runStage4Flow, sanitizeSpokenJson, sanitizeTtsStyleInstruction, segmentStage4DialogueTurns, verifyOkfConcept } from '../pipeline/index.js';
@@ -13915,6 +13915,95 @@ export async function runIcmSelfTests(): Promise<{ passed: number }> {
           p9sAdj[2]?.kind === 'open-gap' &&
           (p9sAdj[2]?.options?.length ?? 0) === 0,
         `P9.s enforces symmetric allPrimary dual-voice balance on multi-block slots, eliminates info. subdomain + multi-stem compound + path-slug Publisher-First provenance false positives in server+client parity while flagging mirrors, and extracts {0,4}-modifier open-gap sub-headings without misclassifying uncited (eier vs. bruker) dichotomies (p9sAdj=${JSON.stringify(p9sAdj)})`
+      );
+    }
+
+    // P9.t: FlowDiagram scroll-origin safety (min-width/min-height: min-content + safe center + <=720px dir-lr rank-row flex reset) & blank quiz distractor pruning in normalizeStage2ForA2ui
+    {
+      const studioFlowRanksSafe =
+        /\.a2ui-flow-ranks\s*\{[^}]*min-width\s*:\s*min-content\b[^}]*min-height\s*:\s*min-content\b/i.test(
+          A2UI_STUDIO_CSS
+        ) &&
+        /\.a2ui-flow-ranks\.dir-lr\s*\{[^}]*align-items\s*:\s*safe\s+center\b[^}]*justify-content\s*:\s*safe\s+center\b/i.test(
+          A2UI_STUDIO_CSS
+        ) &&
+        /\.a2ui-flow-rank-row\s*\{[^}]*justify-content\s*:\s*safe\s+center\b[^}]*min-width\s*:\s*min-content\b/i.test(
+          A2UI_STUDIO_CSS
+        ) &&
+        /@media\s*\(\s*max-width\s*:\s*720px\s*\)[\s\S]*?\.a2ui-flow-ranks\.dir-lr\s+\.a2ui-flow-rank-row\s*\{[^}]*flex\s*:\s*0\s+0\s+auto\b[^}]*min-width\s*:\s*0\b/i.test(
+          A2UI_STUDIO_CSS
+        );
+      const vizFlowRanksSafe =
+        /\.a2ui-flow-ranks\s*\{[^}]*min-width\s*:\s*min-content\b/i.test(OKF_VIZ_CSS) &&
+        /\.a2ui-flow-ranks\.dir-lr\s*\{[^}]*justify-content\s*:\s*safe\s+center\b/i.test(OKF_VIZ_CSS);
+
+      const p9tQuizNorm = normalizeStage2ForA2ui({
+        title: 'Quiz Distractor Sanitization Check',
+        trainingModules: [
+          {
+            moduleNumber: 1,
+            title: 'Embedded Quiz Module',
+            narration: 'Systematic internal control requires written risk assessments.',
+            quizQuestion: 'Which items require written documentation?',
+            quizOptions: ['Only item 1', '', '   ', 'Items 4 through 8'],
+            quizCorrectIndex: 3,
+            quizExplanation: 'Section 5 requires written documentation for items 4–8.',
+          },
+        ],
+        quiz: [
+          {
+            question: 'Hvilke krav i internkontrollforskriften § 5 skal alltid dokumenteres skriftlig?',
+            options: [
+              'Bare punkt 1 (oversikt over lover) og punkt 6 (risikovurdering tilknyttet brannvern)',
+              '',
+              'Punktene 4 til 8 (HMS-mål, organisasjon/ansvar, risikovurdering/tiltak, avviksrutiner og systematisk gjennomgang)',
+            ],
+            correctIndex: 2,
+            explanation: 'Punktene 4–8 skal alltid dokumenteres skriftlig.',
+          },
+          {
+            question: 'Fallback when correctValue pointed to a blank distractor or label string',
+            options: [
+              { label: 'Option A', value: 'a' },
+              { label: '   ', value: 'b' },
+              { label: 'Option C', value: 'c' },
+            ],
+            correctValue: 'b',
+          },
+          {
+            question: 'Label-based answer resolution',
+            options: ['First', '', 'Third'],
+            answer: 'Third',
+          },
+          {
+            question: 'Degenerate all-blank quiz stub',
+            options: ['', '   '],
+            correctIndex: 0,
+          },
+        ],
+      }, 'Quiz Distractor Sanitization Check');
+
+      assert(
+        studioFlowRanksSafe &&
+          vizFlowRanksSafe &&
+          p9tQuizNorm.quiz.length === 4 &&
+          p9tQuizNorm.quiz[0]?.id === 'quiz_mod_1' &&
+          JSON.stringify(p9tQuizNorm.quiz[0]?.options) ===
+            JSON.stringify([
+              { label: 'Only item 1', value: '0' },
+              { label: 'Items 4 through 8', value: '3' },
+            ]) &&
+          p9tQuizNorm.quiz[0]?.correctValue === '3' &&
+          p9tQuizNorm.quiz[1]?.id === 'quiz_1' &&
+          p9tQuizNorm.quiz[1]?.options.length === 2 &&
+          p9tQuizNorm.quiz[1]?.options[0]?.value === '0' &&
+          p9tQuizNorm.quiz[1]?.options[1]?.value === '2' &&
+          p9tQuizNorm.quiz[1]?.correctValue === '2' &&
+          p9tQuizNorm.quiz[2]?.options.length === 2 &&
+          p9tQuizNorm.quiz[2]?.correctValue === 'a' &&
+          p9tQuizNorm.quiz[3]?.options.length === 2 &&
+          p9tQuizNorm.quiz[3]?.correctValue === '2',
+        `P9.t enforces scroll-safe FlowDiagram flex alignment in studio.css + viz.css and prunes blank/whitespace quiz distractors while preserving correctValue index/label alignment (quiz=${JSON.stringify(p9tQuizNorm.quiz)})`
       );
     }
   }

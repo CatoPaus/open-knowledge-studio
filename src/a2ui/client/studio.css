@@ -1436,7 +1436,7 @@ li > .dr-cite-drawer {
 /* Zero-CDN A2UI FlowDiagram & Mermaid/ASCII Flowchart Renderer */
 .a2ui-flow-diagram {
   margin: 16px 0;
-  padding: 18px;
+  padding: 18px 18px 20px;
   border-radius: 12px;
   background: linear-gradient(180deg, var(--surface-elevated) 0%, var(--surface-subtle) 100%);
   border: 1px solid var(--border);
@@ -1457,27 +1457,35 @@ li > .dr-cite-drawer {
   flex-direction: column;
   align-items: stretch;
   gap: 0;
-  min-width: 320px;
+  width: 100%;
+  min-width: min-content;
+  min-height: min-content;
 }
 .a2ui-flow-ranks.dir-lr {
   flex-direction: row;
-  align-items: center;
-  justify-content: center;
+  align-items: flex-start;
+  align-items: safe center;
+  justify-content: flex-start;
+  justify-content: safe center;
   gap: 12px;
 }
 .a2ui-flow-rank-row {
   display: flex;
   flex-direction: row;
   align-items: stretch;
-  justify-content: center;
+  justify-content: flex-start;
+  justify-content: safe center;
+  min-width: min-content;
+  min-height: min-content;
   gap: 12px;
 }
 .a2ui-flow-ranks.dir-lr .a2ui-flow-rank-row {
   flex-direction: column;
   flex: 1 1 200px;
   min-width: 180px;
-  align-items: center;
-  justify-content: center;
+  align-items: stretch;
+  justify-content: flex-start;
+  justify-content: safe center;
 }
 .a2ui-flow-node-card {
   flex: 1 1 240px;
@@ -1613,6 +1621,10 @@ li > .dr-cite-drawer {
   padding: 4px 2px;
   text-align: center;
 }
+.a2ui-flow-ranks.dir-lr > .a2ui-flow-bridge {
+  min-width: 48px;
+  align-self: center;
+}
 .a2ui-flow-bridge svg {
   width: 64px;
   height: 20px;
@@ -1660,15 +1672,27 @@ li > .dr-cite-drawer {
   padding: 2px 7px;
 }
 @media (max-width: 720px) {
+  .a2ui-flow-ranks,
+  .a2ui-flow-rank-row {
+    min-width: 0;
+  }
   .a2ui-flow-ranks.dir-lr {
     flex-direction: column;
     align-items: stretch;
   }
-  .a2ui-flow-rank-row {
+  .a2ui-flow-rank-row,
+  .a2ui-flow-ranks.dir-lr .a2ui-flow-rank-row {
     flex-direction: column;
+    flex: 0 0 auto;
+    min-width: 0;
+    width: 100%;
   }
   .a2ui-flow-rank-row .a2ui-flow-node-card {
     flex: 0 0 auto;
+  }
+  .a2ui-flow-bridge,
+  .a2ui-flow-ranks.dir-lr > .a2ui-flow-bridge {
+    align-self: center;
   }
   .a2ui-flow-bridge svg {
     transform: rotate(90deg);

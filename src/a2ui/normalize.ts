@@ -1894,26 +1894,37 @@ export function normalizeStage2ForA2ui(
 
     // If module has an embedded quizQuestion (for course/training pipelines)
     if (typeof rawMod.quizQuestion === 'string' && Array.isArray(rawMod.quizOptions)) {
-      const options = rawMod.quizOptions.map((opt: unknown, oIdx: number) => ({
-        label: String(opt),
-        value: String(oIdx),
-      }));
-      const rawCorrectIdx =
-        rawMod.quizCorrectIndex ?? rawMod.correctOptionIndex ?? rawMod.correctIndex;
-      const correctIdx =
-        typeof rawCorrectIdx === 'number' && Number.isFinite(rawCorrectIdx)
-          ? String(rawCorrectIdx)
-          : typeof rawCorrectIdx === 'string' && /^\d+$/.test(rawCorrectIdx.trim())
-            ? rawCorrectIdx.trim()
-            : '0';
-      quiz.push({
-        id: `quiz_mod_${idx + 1}`,
-        question: rawMod.quizQuestion,
-        options,
-        correctValue: correctIdx,
-        explanation: String(rawMod.quizExplanation || ''),
-        sourceModule: modTitle,
-      });
+      const options: Array<{ label: string; value: string }> = rawMod.quizOptions
+        .map((opt: unknown, oIdx: number) => ({
+          label: opt !== undefined && opt !== null ? String(opt).trim() : '',
+          value: String(oIdx),
+        }))
+        .filter((opt: { label: string; value: string }) => opt.label.length > 0);
+      if (options.length > 0) {
+        const rawCorrectIdx =
+          rawMod.quizCorrectIndex ?? rawMod.correctOptionIndex ?? rawMod.correctIndex;
+        const candidateCorrect =
+          typeof rawCorrectIdx === 'number' && Number.isFinite(rawCorrectIdx)
+            ? String(rawCorrectIdx)
+            : typeof rawCorrectIdx === 'string' && rawCorrectIdx.trim().length > 0
+              ? rawCorrectIdx.trim()
+              : options[0].value;
+        const correctIdx = options.some(
+          (opt: { label: string; value: string }) => opt.value === candidateCorrect
+        )
+          ? candidateCorrect
+          : (options.find(
+              (opt: { label: string; value: string }) => opt.label === candidateCorrect
+            )?.value ?? options[0].value);
+        quiz.push({
+          id: `quiz_mod_${idx + 1}`,
+          question: rawMod.quizQuestion,
+          options,
+          correctValue: correctIdx,
+          explanation: String(rawMod.quizExplanation || ''),
+          sourceModule: modTitle,
+        });
+      }
     }
 
     // If module has an actionItem / recommendation or explicit caseScenario / stressTest / dilemma, populate a situational scenario case
@@ -2050,14 +2061,33 @@ export function normalizeStage2ForA2ui(
       : Array.isArray(q.quizOptions)
         ? q.quizOptions
         : [];
-    const options = rawOpts.map((opt: any, oIdx: number) =>
-      typeof opt === 'object' && opt !== null
-        ? { label: String(opt.label || opt.text || oIdx), value: String(opt.value ?? oIdx) }
-        : { label: String(opt), value: String(oIdx) }
-    );
-    const correctValue = String(
-      q.correctValue ?? q.correctIndex ?? q.quizCorrectIndex ?? q.answer ?? '0'
-    );
+    const options: Array<{ label: string; value: string }> = rawOpts
+      .map((opt: any, oIdx: number) => {
+        if (typeof opt === 'object' && opt !== null) {
+          const rawLabel = opt.label ?? opt.text;
+          return {
+            label: rawLabel !== undefined && rawLabel !== null ? String(rawLabel).trim() : '',
+            value: String(opt.value ?? oIdx),
+          };
+        }
+        return {
+          label: opt !== undefined && opt !== null ? String(opt).trim() : '',
+          value: String(oIdx),
+        };
+      })
+      .filter((opt: { label: string; value: string }) => opt.label.length > 0);
+    if (options.length === 0) return;
+    const rawCorrect = q.correctValue ?? q.correctIndex ?? q.quizCorrectIndex ?? q.answer;
+    const candidateCorrect =
+      rawCorrect !== undefined && rawCorrect !== null && String(rawCorrect).trim().length > 0
+        ? String(rawCorrect).trim()
+        : options[0].value;
+    const correctValue = options.some(
+      (opt: { label: string; value: string }) => opt.value === candidateCorrect
+    )
+      ? candidateCorrect
+      : (options.find((opt: { label: string; value: string }) => opt.label === candidateCorrect)
+          ?.value ?? options[0].value);
     quiz.push({
       id: `quiz_${idx + 1}`,
       question: String(q.question || q.quizQuestion || `Question ${idx + 1}`),
