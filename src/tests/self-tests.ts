@@ -13782,6 +13782,141 @@ export async function runIcmSelfTests(): Promise<{ passed: number }> {
         fs.rmSync(tmpP9rDriftDir, { recursive: true, force: true });
       }
     }
+
+    // P9.s: Symmetric `allPrimary` dual-voice slot balance on multi-block `overview`, `info.` subdomain + multi-stem compound hostname + URL path-slug Publisher-First provenance parity, and `{0,4}` open-gap heading span + uncited `(owner vs. user)` guard
+    {
+      const overviewBlocks = [
+        {
+          kind: 'narration' as const,
+          text: 'Velkommen til dette praktiske opplæringskurset for alle ansatte ved enheten vår.',
+        },
+        {
+          kind: 'narration' as const,
+          text: 'Vi er omfattet av tre parallelle internkontrollregimer som beskytter arbeidsmiljø, fysisk sikkerhet og psykososialt miljø.',
+        },
+        {
+          kind: 'narration' as const,
+          text: 'Gjennom fem korte moduler, praktiske sjekklister og scenarioer går vi gjennom lokale rutiner.',
+        },
+      ];
+      const balancedOverviewWithScores = enforceSemanticDualVoiceSlotBalance(overviewBlocks, [
+        { speakerRole: 'primary', rationale: 'Decision', secondaryScore: 0.015 },
+        { speakerRole: 'primary', rationale: 'Decision', secondaryScore: 0.076 },
+        { speakerRole: 'primary', rationale: 'Decision', secondaryScore: 0.071 },
+      ]);
+      const segmentedOverviewAllPrimary = segmentStage4DialogueTurns({
+        slotKind: 'overview',
+        title: 'Program Overview',
+        spokenText: overviewBlocks.map((b) => b.text).join('\n\n'),
+        lang: 'nb-NO',
+        dialogueMode: 'semantic',
+        blockAssignments: ['primary', 'primary', 'primary'],
+        primarySpeaker: 'Veileder',
+        primaryVoice: 'Sulafat',
+        secondarySpeaker: 'Spesialist',
+        secondaryVoice: 'Charon',
+      });
+
+      const p9sHooks: Record<string, any> = {};
+      // eslint-disable-next-line no-new-func
+      new Function('window', A2UI_STUDIO_JS)({
+        __ICM_TEST_HOOKS__: p9sHooks,
+      });
+
+      const p9sCleanProvenanceCases = [
+        {
+          id: 'altinn-amu-2026',
+          title: 'Altinn — Arbeidsmiljøutvalg (AMU)',
+          resource: 'https://info.altinn.no/starte-og-drive/arbeidsforhold/helse-miljo-og-sikkerhet-hms/arbeidsmiljoutvalg-amu/',
+        },
+        {
+          id: 'altinn-amu-2026',
+          title: 'Altinn — Arbeidsmiljøutvalg (AMU) (via info.altinn.no)',
+          resource: 'https://info.altinn.no/starte-og-drive/arbeidsforhold/helse-miljo-og-sikkerhet-hms/arbeidsmiljoutvalg-amu/',
+        },
+        {
+          id: 'vestbrannregion-barnehage',
+          title: 'Brannsamarbeidet i Vestland (regional rådgivende ressurs) — Barnehagemateriell og brannøvelser',
+          resource: 'https://vestbrannregion.no/for-brannvesenet/barnehagemateriell/',
+        },
+        {
+          id: 'vestbrannregion-barnehage',
+          title: 'Brannsamarbeidet i Vestland (regional rådgivende ressurs) — Barnehagemateriell og brannøvelser (via vestbrannregion.no)',
+          resource: 'https://vestbrannregion.no/for-brannvesenet/barnehagemateriell/',
+        },
+      ];
+      const p9sMirrorProvenanceCases = [
+        {
+          id: 'blog-sec-mirror',
+          title: 'Example Blog — Securities and Exchange Commission (SEC)',
+          resource: 'https://info.example.com/articles/securities-exchange-commission/',
+        },
+        {
+          id: 'kontorhus-lovdata',
+          title: 'Kontorhus — Lovdata',
+          resource: 'https://info.kontorhus.no/artikler/lovdata/',
+        },
+      ];
+
+      const p9sAllClean = p9sCleanProvenanceCases.every((c) => {
+        const srv = inspectSourceDomainProvenance(c);
+        const cli = p9sHooks.inspectClientSourceDomainProvenance({ ...c, url: c.resource });
+        return srv.domainMismatch === false && cli.domainMismatch === false;
+      });
+      const p9sAllMirrorsFlagged = p9sMirrorProvenanceCases.every((c) => {
+        const srv = inspectSourceDomainProvenance(c);
+        const cli = p9sHooks.inspectClientSourceDomainProvenance({ ...c, url: c.resource });
+        return srv.domainMismatch === true && cli.domainMismatch === true;
+      });
+
+      const p9sSec5Md = [
+        '---',
+        'type: Regulatory Guide',
+        'title: "Cold Run 16 Section 5.2 Multi-Modifier Open-Gap Heading Test"',
+        'status: draft',
+        'sources:',
+        '  - id: udir-facts',
+        '    title: "Barnehagefakta (Udir) — Enhet"',
+        '    resource: "https://barnehagefakta.no/enhet"',
+        '  - id: muni-contact',
+        '    title: "Askøy kommune — Kontakt"',
+        '    resource: "https://www.askoy.kommune.no/kontakt"',
+        '---',
+        '## 5. Kildeforskjeller og åpne verifiseringspunkter før Stage 2 (Intermission)',
+        '',
+        '### 5.1 Dokumenterte kildekonflikter og presiseringsbehov',
+        '1. **Åpningstid ved enheten (intern konflikt):**',
+        '   - Barnehagefakta oppgir **07:00–16:30**[^udir-facts].',
+        '   - Kontaktsiden oppgir **07:00–17:00**[^muni-contact].',
+        '',
+        '### 5.2 Åpne anleggs- og virksomhetsspesifikke punkter (ikke offentlig tilgjengelige)',
+        '- **Lokal HMS- og verneorganisering:**',
+        '  - Navn på styrer, lokalt verneombud og digitalt avvikssystem.',
+        '- **Bygningstekniske brannforutsetninger:**',
+        '  - Skriftlig **ansvarsfordeling (eier vs. bruker)** mellom kommunal teknisk drift og enheten.',
+        '',
+        '[^udir-facts]: Barnehagefakta (Udir) — Enhet',
+        '[^muni-contact]: Askøy kommune — Kontakt',
+        '',
+      ].join('\n');
+      const p9sAdj = extractIntermissionAdjudications(parseOkfDocument(p9sSec5Md));
+
+      assert(
+        balancedOverviewWithScores.map((b) => b.speakerRole).join(',') === 'primary,secondary,primary' &&
+          segmentedOverviewAllPrimary.length === 3 &&
+          segmentedOverviewAllPrimary[0]?.speaker === 'Veileder' &&
+          segmentedOverviewAllPrimary[1]?.speaker === 'Spesialist' &&
+          segmentedOverviewAllPrimary[2]?.speaker === 'Veileder' &&
+          p9sAllClean &&
+          p9sAllMirrorsFlagged &&
+          p9sAdj.length === 3 &&
+          p9sAdj[0]?.kind === 'select-value' &&
+          p9sAdj[1]?.kind === 'open-gap' &&
+          p9sAdj[2]?.kind === 'open-gap' &&
+          (p9sAdj[2]?.options?.length ?? 0) === 0,
+        `P9.s enforces symmetric allPrimary dual-voice balance on multi-block slots, eliminates info. subdomain + multi-stem compound + path-slug Publisher-First provenance false positives in server+client parity while flagging mirrors, and extracts {0,4}-modifier open-gap sub-headings without misclassifying uncited (eier vs. bruker) dichotomies (p9sAdj=${JSON.stringify(p9sAdj)})`
+      );
+    }
   }
 
   console.log(`[ICM Self-Test] ✅ All ${assertions} assertions passed (0 tokens, including tsc --noEmit).`);

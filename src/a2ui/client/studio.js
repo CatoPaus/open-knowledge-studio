@@ -1360,7 +1360,7 @@
       "co", "com", "org", "or", "net", "ne", "edu", "ed", "ac", "gov", "gob", "gouv", "gv", "go", "mil", "nic", "asn", "re", "lg", "nhs"
     ]);
     const infraPrefixes = new Set([
-      "www", "www2", "wwwex", "web", "ws", "wfs", "wms", "wmts", "ogc", "geo", "gis", "services", "service", "rest", "public", "secure", "portal", "app", "api", "data", "opendata", "open", "developer", "developers", "docs", "cdn", "static", "files", "media"
+      "www", "www2", "wwwex", "web", "info", "ws", "wfs", "wms", "wmts", "ogc", "geo", "gis", "services", "service", "rest", "public", "secure", "portal", "app", "api", "data", "opendata", "open", "developer", "developers", "docs", "cdn", "static", "files", "media"
     ]);
     const rawHostParts = hostname
       .split(".")
@@ -1371,7 +1371,9 @@
       withoutTld.length >= 2 && sldRegistries.has(withoutTld[withoutTld.length - 1])
         ? withoutTld.slice(0, -1)
         : withoutTld;
-    const hostTokens = withoutSld.filter(function (p) { return p.length >= 2 && !infraPrefixes.has(p); });
+    const hostTokens = withoutSld.filter(function (p, idx) {
+      return p.length >= 2 && (idx === withoutSld.length - 1 || !infraPrefixes.has(p));
+    });
     if (hostTokens.length === 0) {
       return {
         hostname: hostname,
@@ -1502,6 +1504,50 @@
         }
         if (matchClientSyllabicTokens(0, 0)) return true;
       }
+      if (hp.length >= 8 && hp.length <= 28) {
+        const fullCompoundTokens = [];
+        const seenCompoundToks = new Set();
+        const rawCompoundSplit = normClientAscii(pubStr).split(/[^a-z0-9]+/);
+        for (let ci = 0; ci < rawCompoundSplit.length; ci++) {
+          const cTok = rawCompoundSplit[ci];
+          if (cTok.length >= 4 && !pubStop.has(cTok) && !seenCompoundToks.has(cTok)) {
+            seenCompoundToks.add(cTok);
+            fullCompoundTokens.push(cTok);
+            if (fullCompoundTokens.length >= 12) break;
+          }
+        }
+        if (fullCompoundTokens.length >= 2) {
+          const leadPrimaryTok = trimmedLead[0] || "";
+          function matchClientCompoundStemPartition(hpIdx, segCount, usedMask, usedLead) {
+            if (hpIdx === hp.length) {
+              return segCount >= 2 && (!strictLeading || usedLead);
+            }
+            if (segCount >= 4 || hp.length - hpIdx < 4) return false;
+            for (let tIdx = 0; tIdx < fullCompoundTokens.length; tIdx++) {
+              if ((usedMask & (1 << tIdx)) !== 0) continue;
+              const tok = fullCompoundTokens[tIdx];
+              const maxLen = Math.min(tok.length, hp.length - hpIdx);
+              if (maxLen < 4 || tok.slice(0, 4) !== hp.slice(hpIdx, hpIdx + 4)) continue;
+              const isLeadTok = Boolean(leadPrimaryTok && tok === leadPrimaryTok);
+              for (let len = maxLen; len >= 4; len--) {
+                if (tok.slice(0, len) !== hp.slice(hpIdx, hpIdx + len)) continue;
+                if (
+                  matchClientCompoundStemPartition(
+                    hpIdx + len,
+                    segCount + 1,
+                    usedMask | (1 << tIdx),
+                    usedLead || isLeadTok
+                  )
+                ) {
+                  return true;
+                }
+              }
+            }
+            return false;
+          }
+          if (matchClientCompoundStemPartition(0, 0, 0, false)) return true;
+        }
+      }
       return false;
     }
     const matchesHost = hostTokens.some(function (hp) {
@@ -1516,13 +1562,52 @@
       const rawPrefix = titleWithoutVia.slice(0, sepMatch.index || 0).trim();
       if (rawPrefix && !/\s+(?:[|–—]\s*|-\s+)/.test(rawPrefix)) {
         const leadOrg = rawPrefix.split(/\s*[/:∕]\s*/)[0].trim();
-        const leadWords = leadOrg.split(/\s+/).filter(Boolean);
+        const leadWords = leadOrg
+          .replace(/\([^)]*\)/g, " ")
+          .trim()
+          .split(/\s+/)
+          .filter(Boolean);
         const leadNorm = normClientAscii(leadOrg);
         const primaryHostToken = hostTokens[hostTokens.length - 1];
         const srcIdStartsWithPrimaryHost = srcIdLower.indexOf(primaryHostToken + "-") === 0;
         const srcIdStartsWithAnyHost = hostTokens.some(function (hp) {
           return srcIdLower.indexOf(hp + "-") === 0;
         });
+        const pathSegments = !isDirectFileAsset
+          ? String(parsed.pathname || "")
+              .split("/")
+              .map(function (seg) {
+                let dec = seg;
+                try {
+                  dec = decodeURIComponent(seg);
+                } catch (_e) {
+                  dec = seg;
+                }
+                return normClientAscii(dec)
+                  .replace(/\.[a-z0-9]{2,5}$/i, "")
+                  .replace(/[^a-z0-9]+/g, "-")
+                  .replace(/^-+|-+$/g, "");
+              })
+              .filter(function (seg) { return seg.length >= 4; })
+          : [];
+        const pubTopicTokens = normClientAscii(candidatePub.replace(/\([^)]*\)/g, " "))
+          .split(/[^a-z0-9]+/)
+          .filter(function (t) { return t.length >= 4 && !pubStop.has(t); });
+        const candidateMatchesUrlPathSlug =
+          !isDirectFileAsset &&
+          !hasInstitutionalRoot &&
+          pubWords.length >= 2 &&
+          pathSegments.length > 0 &&
+          ((pubSlug.length >= 4 &&
+            pathSegments.some(function (seg) {
+              return seg === pubSlug || seg.indexOf(pubSlug) !== -1;
+            })) ||
+            (pubTopicTokens.length > 0 &&
+              pathSegments.some(function (seg) {
+                return pubTopicTokens.some(function (tok) {
+                  return tok.length >= 6 && (seg === tok || seg.indexOf(tok) !== -1);
+                });
+              })));
         const leadAcronyms = new Set();
         const leadParenRe = /\(([\p{L}\p{N}]{2,12})\)/gu;
         let lpm;
@@ -1544,6 +1629,7 @@
         const isVerifiedInstitutionalHostLead = leadHasHostAcronym || leadHasInstitutionalRoot;
         if (
           isVerifiedInstitutionalHostLead ||
+          (!idEncodesPub && candidateMatchesUrlPathSlug) ||
           (!viaAnnotMatch && !idEncodesPub && !hasParenAcronym)
         ) {
           const isStatuteOrDocTitle =

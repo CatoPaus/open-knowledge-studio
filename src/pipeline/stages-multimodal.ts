@@ -878,29 +878,77 @@ export function mergeConsecutiveSpeakerTurns(
  *    and `classifyBlockRegisterHeuristic`), even when the action item cites a statutory section or tool.
  * 2. Prevents multi-block (`>= 2` blocks) slots without an `actionItem` from collapsing into a 100%
  *    `"secondary"`-only monologue by anchoring the opening lead-in block (`index 0`) to `"primary"`.
+ * 3. Symmetrically prevents multi-block (`>= 2` blocks) slots from collapsing into a 100% `"primary"`-only
+ *    monologue by shifting the non-action narration block with the highest `"secondary"` register affinity
+ *    (preferring interior/non-opening blocks so `"primary"` opens the track) to `"secondary"`.
  */
 export function enforceSemanticDualVoiceSlotBalance(
   blocks: Stage4SpeechBlock[],
-  assignments: Array<{ speakerRole: 'primary' | 'secondary'; rationale: string }>
+  assignments: Array<{
+    speakerRole: 'primary' | 'secondary';
+    rationale: string;
+    secondaryScore?: number;
+  }>
 ): Array<{ speakerRole: 'primary' | 'secondary'; rationale: string }> {
-  const balanced = blocks.map((b, idx) => {
-    const cur = assignments[idx] || {
-      speakerRole: classifyBlockRegisterHeuristic(b.text, b.kind),
-      rationale: 'Heuristic register fallback',
-    };
-    if (b.kind === 'actionItem' && cur.speakerRole !== 'primary') {
+  const balanced: Array<{ speakerRole: 'primary' | 'secondary'; rationale: string }> = blocks.map(
+    (b, idx) => {
+      const cur = assignments[idx] || {
+        speakerRole: classifyBlockRegisterHeuristic(b.text, b.kind),
+        rationale: 'Heuristic register fallback',
+      };
+      if (b.kind === 'actionItem' && cur.speakerRole !== 'primary') {
+        return {
+          speakerRole: 'primary' as const,
+          rationale: `${cur.rationale} -> primary action-item wrap-up anchor`,
+        };
+      }
       return {
-        speakerRole: 'primary' as const,
-        rationale: `${cur.rationale} -> primary action-item wrap-up anchor`,
+        speakerRole: cur.speakerRole,
+        rationale: cur.rationale,
       };
     }
-    return { ...cur };
-  });
+  );
 
   if (balanced.length >= 2 && balanced.every((item) => item.speakerRole === 'secondary')) {
     balanced[0] = {
       speakerRole: 'primary',
       rationale: `${balanced[0].rationale} -> primary slot lead-in anchor (prevents secondary-only monologue)`,
+    };
+  } else if (balanced.length >= 2 && balanced.every((item) => item.speakerRole === 'primary')) {
+    const nonOpeningNarrationIndices: number[] = [];
+    for (let idx = 1; idx < blocks.length; idx++) {
+      if (blocks[idx]?.kind !== 'actionItem') {
+        nonOpeningNarrationIndices.push(idx);
+      }
+    }
+    const eligibleIndices =
+      nonOpeningNarrationIndices.length > 0 ? nonOpeningNarrationIndices : [0];
+
+    const scoreCandidate = (idx: number): number => {
+      const rawProb = assignments[idx]?.secondaryScore;
+      if (typeof rawProb === 'number' && Number.isFinite(rawProb)) {
+        return rawProb;
+      }
+      const txt = String(blocks[idx]?.text || '');
+      let hint = classifyBlockRegisterHeuristic(txt, blocks[idx]?.kind) === 'secondary' ? 0.5 : 0;
+      if (/(?:§|\b\d{1,2}:\d{2}\b|[≤≥%])/.test(txt)) hint += 0.05;
+      return hint;
+    };
+
+    let bestIdx = eligibleIndices[0];
+    let bestScore = scoreCandidate(bestIdx);
+    for (let k = 1; k < eligibleIndices.length; k++) {
+      const candIdx = eligibleIndices[k];
+      const candScore = scoreCandidate(candIdx);
+      if (candScore > bestScore) {
+        bestIdx = candIdx;
+        bestScore = candScore;
+      }
+    }
+
+    balanced[bestIdx] = {
+      speakerRole: 'secondary',
+      rationale: `${balanced[bestIdx].rationale} -> secondary normative-anchor balance (prevents primary-only monologue)`,
     };
   }
 
@@ -983,26 +1031,44 @@ export async function directSemanticDualVoiceAssignment(options: {
         let resolvedCount = 0;
         for (const slotSpec of options.slots) {
           const mapped = slotSpec.blocks.map(
-            (b, idx): { speakerRole: 'primary' | 'secondary'; rationale: string } => {
-            const qKey = `${slotSpec.slotId}__b${idx}`;
-            const ans = decRes.answers[qKey];
-            const picked = ans?.choice;
-            if (picked === 'primary' || picked === 'secondary') {
-              resolvedCount++;
-              const confPart =
-                typeof ans?.confidence === 'number'
-                  ? ` (confidence ${(ans.confidence * 100).toFixed(0)}%)`
-                  : '';
+            (
+              b,
+              idx
+            ): {
+              speakerRole: 'primary' | 'secondary';
+              rationale: string;
+              secondaryScore?: number;
+            } => {
+              const qKey = `${slotSpec.slotId}__b${idx}`;
+              const ans = decRes.answers[qKey];
+              const picked = ans?.choice;
+              if (picked === 'primary' || picked === 'secondary') {
+                resolvedCount++;
+                const confPart =
+                  typeof ans?.confidence === 'number'
+                    ? ` (confidence ${(ans.confidence * 100).toFixed(0)}%)`
+                    : '';
+                const rawSecProb = ans?.probabilities?.secondary;
+                const secondaryScore =
+                  typeof rawSecProb === 'number' && Number.isFinite(rawSecProb)
+                    ? rawSecProb
+                    : picked === 'secondary' && typeof ans?.confidence === 'number'
+                      ? ans.confidence
+                      : picked === 'primary' && typeof ans?.confidence === 'number'
+                        ? 1 - ans.confidence
+                        : undefined;
+                return {
+                  speakerRole: picked,
+                  rationale: `Decision ${decRes.model}${confPart}`,
+                  ...(secondaryScore !== undefined ? { secondaryScore } : {}),
+                };
+              }
               return {
-                speakerRole: picked,
-                rationale: `Decision ${decRes.model}${confPart}`,
+                speakerRole: classifyBlockRegisterHeuristic(b.text, b.kind),
+                rationale: 'Heuristic register fallback',
               };
             }
-            return {
-              speakerRole: classifyBlockRegisterHeuristic(b.text, b.kind),
-              rationale: 'Heuristic register fallback',
-            };
-          });
+          );
           assignmentsBySlot.set(
             slotSpec.slotId,
             enforceSemanticDualVoiceSlotBalance(slotSpec.blocks, mapped)
@@ -1033,7 +1099,7 @@ export async function directSemanticDualVoiceAssignment(options: {
     '1. Do NOT alternate mechanically (A, B, A, B). Keep consecutive blocks on the same speaker whenever their register stays the same.',
     '2. Assign "primary" to introductions, relatable everyday scenarios, pedagogical explanations, practical routines, and actionItem wrap-ups.',
     '3. Assign "secondary" specifically when the text shifts to serious/high-stakes material: binding statutory or regulatory mandates, legal liability, technical safety/compliance thresholds, critical hazards, emergency/evacuation procedures, or severe risk warnings.',
-    '4. Purely introductory or purely practical slots may use "primary" throughout, while across the full multi-slot program both "primary" and "secondary" should appear naturally wherever serious/normative blocks occur.',
+    '4. On any multi-block slot (>= 2 blocks), include both "primary" and "secondary" at least once: keep opening introductions and actionItem wrap-ups on "primary", and assign the most normative, regulatory, or high-gravity block in the slot to "secondary".',
     '5. Return exact blockIndex coverage for every slot in JSON.',
     '',
     'SLOTS TO DIRECT:',

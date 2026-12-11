@@ -1955,12 +1955,14 @@ export interface ApplyIntermissionAdjudicationsOptions {
 const ADJUDICATION_COMPOUND_GAP_SRC =
   '(?:kunnskaps|verifiserings?|verifikasjons?|informasjons|dokumentasjons|data|kilde|evidens|fakta)hull\\b|\\bhull\\b';
 const ADJUDICATION_UNCONFIRMED_OPEN_SOURCES_SRC =
-  'ikke\\s+(?:[\\p{L}\\-]+\\s+){0,2}(?:bekreft\\w*|verifiser\\w*|tilgjengelig\\w*)\\s+(?:fra|i)\\s+[aå]pne\\s+kilder|not\\s+(?:[\\p{L}\\-]+\\s+){0,2}(?:confirm\\w*|verifi\\w*|available)\\s+(?:from|in)\\s+(?:open|public)\\s+sources';
+  'ikke\\s+(?:[\\p{L}\\-]+\\s+){0,2}(?:bekreft\\w*|verifiser\\w*|tilgjengelig\\w*)\\s+(?:fra|i)\\s+[aå]pne\\s+kilder|ikke\\s+offentlig\\s+tilgjengelig\\w*|not\\s+(?:[\\p{L}\\-]+\\s+){0,2}(?:confirm\\w*|verifi\\w*|available)\\s+(?:from|in)\\s+(?:open|public)\\s+sources|not\\s+publicly\\s+(?:available|accessible)';
 const ADJUDICATION_LOCAL_GAP_HEADING_SRC =
   'lokale\\s+[\\p{L}\\-]*(?:avklaring|verifisering|verifikasjon|punkt|hull)';
+const ADJUDICATION_OPEN_ITEMS_HEADING_SRC =
+  '[aå]pne\\s+(?:[\\p{L}\\-/,]+\\s+){0,4}[\\p{L}\\-]*(?:punkt|avklaring|sp[oø]rsm[aå]l|hull|mangl|forhold|krav)|open\\s+(?:[\\p{L}\\-/,]+\\s+){0,4}[\\p{L}\\-]*(?:point|item|question|gap|issue|verif|check)|offene\\s+(?:[\\p{L}\\-/,]+\\s+){0,4}[\\p{L}\\-]*(?:punkt|frag|l[uü]cke|kl[aä]rung)';
 
 const ADJUDICATION_SECTION_HEADING_RE = new RegExp(
-  `intermission|cli:verify|discrepanc|conflict|konflikt|avvik|uavklart|${ADJUDICATION_COMPOUND_GAP_SRC}|mangl|mangel|lakun|lacun|l[uü]cke|[aå]pne\\s+(?:[\\p{L}\\-]+\\s+){0,2}[\\p{L}\\-]*(?:punkt|avklaring|sp[oø]rsm[aå]l|hull|mangl|forhold|krav)|open\\s+(?:[\\p{L}\\-]+\\s+){0,2}[\\p{L}\\-]*(?:point|item|question|gap|issue|verif|check)|offene\\s+(?:[\\p{L}\\-]+\\s+){0,2}[\\p{L}\\-]*(?:punkt|frag|l[uü]cke|kl[aä]rung)|evidence\\s+gap|knowledge\\s+gap|unconfirmed|unverifi|ikke[\\s-]+verifiser|verifiserings?\\w*punkt|verifikasjons?\\w*punkt|${ADJUDICATION_UNCONFIRMED_OPEN_SOURCES_SRC}|${ADJUDICATION_LOCAL_GAP_HEADING_SRC}|widerspr|abweichung|contradiction|[eé]cart|discrepanz`,
+  `intermission|cli:verify|discrepanc|conflict|konflikt|avvik|uavklart|${ADJUDICATION_COMPOUND_GAP_SRC}|mangl|mangel|lakun|lacun|l[uü]cke|${ADJUDICATION_OPEN_ITEMS_HEADING_SRC}|evidence\\s+gap|knowledge\\s+gap|unconfirmed|unverifi|ikke[\\s-]+verifiser|verifiserings?\\w*punkt|verifikasjons?\\w*punkt|${ADJUDICATION_UNCONFIRMED_OPEN_SOURCES_SRC}|${ADJUDICATION_LOCAL_GAP_HEADING_SRC}|widerspr|abweichung|contradiction|[eé]cart|discrepanz`,
   'iu'
 );
 
@@ -1969,7 +1971,7 @@ const ADJUDICATION_CONFLICT_HEADING_RE =
 const ADJUDICATION_CONFLICT_CUE_RE =
   /\b(?:motstrid\w*|motsetning\w*|konflikt\w*|kildeavvik\w*|uoverensstemmels\w*|discrepanc\w*|conflict\w*|contradict\w*|inconsisten\w*|widerspr\w*|abweichung\w*)\b/iu;
 const ADJUDICATION_OPENGAP_ONLY_HEADING_RE = new RegExp(
-  `${ADJUDICATION_COMPOUND_GAP_SRC}|mangl|mangel|lakun|lacun|l[uü]cke|[aå]pne\\s+(?:[\\p{L}\\-]+\\s+){0,2}[\\p{L}\\-]*(?:punkt|avklaring|sp[oø]rsm[aå]l|hull|mangl|forhold|krav)|open\\s+(?:[\\p{L}\\-]+\\s+){0,2}[\\p{L}\\-]*(?:point|item|question|gap|issue|verif|check)|offene\\s+(?:[\\p{L}\\-]+\\s+){0,2}[\\p{L}\\-]*(?:punkt|frag|l[uü]cke|kl[aä]rung)|evidence\\s+gap|knowledge\\s+gap|unconfirmed|unverifi|ikke[\\s-]+verifiser|verifiserings?\\w*punkt|verifikasjons?\\w*punkt|${ADJUDICATION_UNCONFIRMED_OPEN_SOURCES_SRC}|${ADJUDICATION_LOCAL_GAP_HEADING_SRC}`,
+  `${ADJUDICATION_COMPOUND_GAP_SRC}|mangl|mangel|lakun|lacun|l[uü]cke|${ADJUDICATION_OPEN_ITEMS_HEADING_SRC}|evidence\\s+gap|knowledge\\s+gap|unconfirmed|unverifi|ikke[\\s-]+verifiser|verifiserings?\\w*punkt|verifikasjons?\\w*punkt|${ADJUDICATION_UNCONFIRMED_OPEN_SOURCES_SRC}|${ADJUDICATION_LOCAL_GAP_HEADING_SRC}`,
   'iu'
 );
 
@@ -2139,9 +2141,8 @@ function extractSelectValueCandidates(rawText: string, subClauses: string[] = []
           continue;
         }
         // Guard `(<quoted/concrete value> vs. <unquoted lowercase gap placeholder>)` such as
-        // `(«ca. 100 barn» vs. faktisk opptak)` or `(reported capacity vs. actual enrollment)` where one side
-        // is an unquoted, uncited lowercase meta-descriptor of an unmeasured local quantity rather than a
-        // concrete competing source value (so the item falls through cleanly to `open-gap`).
+        // `(reported capacity vs. actual enrollment)` where one side is an unquoted, uncited lowercase
+        // meta-descriptor of an unmeasured local quantity rather than a concrete competing source value.
         const hasDelimitedOrConcrete = partMeta.some((e) => e.wasDelimited || e.hasConcreteToken);
         const hasUndelimitedLowerDescriptor = partMeta.some(
           (e) => !e.wasDelimited && !e.hasConcreteToken
@@ -2998,6 +2999,17 @@ export function extractIntermissionAdjudications(doc: OKFDocument): OkfAdjudicat
         effectiveBullets
       );
 
+      const inConflictSubSection =
+        Boolean(raw.subHeadingText) &&
+        ADJUDICATION_CONFLICT_HEADING_RE.test(raw.subHeadingText!) &&
+        !ADJUDICATION_OPENGAP_ONLY_HEADING_RE.test(raw.subHeadingText!);
+      const inOpenGapOnlySubSection =
+        Boolean(raw.subHeadingText) &&
+        ADJUDICATION_OPENGAP_ONLY_HEADING_RE.test(raw.subHeadingText!) &&
+        !ADJUDICATION_CONFLICT_HEADING_RE.test(raw.subHeadingText!);
+
+      const allowSubBulletVsPromotion = !(inOpenGapOnlySubSection && citedEffectiveCount < 2);
+
       if (sideBySideTableOptions.length >= 2) {
         kind = 'select-value';
         options = sideBySideTableOptions;
@@ -3007,10 +3019,15 @@ export function extractIntermissionAdjudications(doc: OKFDocument): OkfAdjudicat
         if (vsValues.length < 2 && raw.inlineLeadText && !(raw.fromTable && citedEffectiveCount >= 2)) {
           vsValues = extractSelectValueCandidates(raw.inlineLeadText, effectiveBullets);
         }
-        if (vsValues.length < 2 && raw.subBullets.length > 0 && !(raw.fromTable && citedEffectiveCount >= 2)) {
+        if (
+          vsValues.length < 2 &&
+          allowSubBulletVsPromotion &&
+          raw.subBullets.length > 0 &&
+          !(raw.fromTable && citedEffectiveCount >= 2)
+        ) {
           vsValues = extractSelectValueCandidates(raw.subBullets.join(' '), effectiveBullets);
         }
-        if (vsValues.length < 2 && effectiveBullets.length >= 2) {
+        if (vsValues.length < 2 && allowSubBulletVsPromotion && effectiveBullets.length >= 2) {
           vsValues = extractSelectValueCandidates(effectiveBullets.join(' '), effectiveBullets);
         }
         if (vsValues.length >= 2) {
@@ -3024,13 +3041,10 @@ export function extractIntermissionAdjudications(doc: OKFDocument): OkfAdjudicat
         !ADJUDICATION_VS_WORD_RE.test(raw.rawTitleWithTicks) &&
         ((b0SwitchIds.length === 1 && isDeprecatedOrBrokenSource(b0SwitchIds[0])) ||
           SOURCE_SWITCH_CUE_RE.test(`${cleanTitle} ${effectiveBullets.join(' ')}`));
-      const inConflictSubSection =
-        Boolean(raw.subHeadingText) &&
-        ADJUDICATION_CONFLICT_HEADING_RE.test(raw.subHeadingText!) &&
-        !ADJUDICATION_OPENGAP_ONLY_HEADING_RE.test(raw.subHeadingText!);
 
       const hasConflictCue =
         !titleDeclaresPlaceholderGap &&
+        !(inOpenGapOnlySubSection && !ADJUDICATION_CONFLICT_CUE_RE.test(raw.rawTitleWithTicks)) &&
         !prefersSourceSwitchOverInteriorCue &&
         (Boolean(raw.fromTable) ||
           inConflictSubSection ||
@@ -3055,11 +3069,6 @@ export function extractIntermissionAdjudications(doc: OKFDocument): OkfAdjudicat
           options = clauseLeadOptions;
         }
       }
-
-      const inOpenGapOnlySubSection =
-        Boolean(raw.subHeadingText) &&
-        ADJUDICATION_OPENGAP_ONLY_HEADING_RE.test(raw.subHeadingText!) &&
-        !ADJUDICATION_CONFLICT_HEADING_RE.test(raw.subHeadingText!);
 
       if (kind === 'select-value' && raw.fromTable && inOpenGapOnlySubSection) {
         const optSigs = options.map((o) =>

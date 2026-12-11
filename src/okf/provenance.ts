@@ -1995,6 +1995,7 @@ export function inspectSourceDomainProvenance(source: {
     'www2',
     'wwwex',
     'web',
+    'info',
     'ws',
     'wfs',
     'wms',
@@ -2030,7 +2031,9 @@ export function inspectSourceDomainProvenance(source: {
     withoutTld.length >= 2 && sldRegistries.has(withoutTld[withoutTld.length - 1])
       ? withoutTld.slice(0, -1)
       : withoutTld;
-  const hostTokens = withoutSld.filter((p) => p.length >= 2 && !infraPrefixes.has(p));
+  const hostTokens = withoutSld.filter(
+    (p, idx) => p.length >= 2 && (idx === withoutSld.length - 1 || !infraPrefixes.has(p))
+  );
 
   if (hostTokens.length === 0) {
     return { hostname, isDirectFileAsset, claimedPublisher: candidatePub, domainMismatch: false };
@@ -2189,6 +2192,55 @@ export function inspectSourceDomainProvenance(source: {
       };
       if (matchSyllabicTokens(0, 0)) return true;
     }
+    // Multi-stem compound hostname partition (2–4 distinct >=4-char word-prefix stems covering 100% of `hp`,
+    // including reordered regional/topical compounds where `trimmedLead[0]` contributes a stem under `strictLeading`)
+    if (hp.length >= 8 && hp.length <= 28) {
+      const fullCompoundTokens: string[] = [];
+      const seenCompoundToks = new Set<string>();
+      for (const tok of normAscii(pubStr).split(/[^a-z0-9]+/)) {
+        if (tok.length >= 4 && !pubStop.has(tok) && !seenCompoundToks.has(tok)) {
+          seenCompoundToks.add(tok);
+          fullCompoundTokens.push(tok);
+          if (fullCompoundTokens.length >= 12) break;
+        }
+      }
+      if (fullCompoundTokens.length >= 2) {
+        const leadPrimaryTok = trimmedLead[0] || '';
+        const matchCompoundStemPartition = (
+          hpIdx: number,
+          segCount: number,
+          usedMask: number,
+          usedLead: boolean
+        ): boolean => {
+          if (hpIdx === hp.length) {
+            return segCount >= 2 && (!strictLeading || usedLead);
+          }
+          if (segCount >= 4 || hp.length - hpIdx < 4) return false;
+          for (let tIdx = 0; tIdx < fullCompoundTokens.length; tIdx++) {
+            if ((usedMask & (1 << tIdx)) !== 0) continue;
+            const tok = fullCompoundTokens[tIdx];
+            const maxLen = Math.min(tok.length, hp.length - hpIdx);
+            if (maxLen < 4 || tok.slice(0, 4) !== hp.slice(hpIdx, hpIdx + 4)) continue;
+            const isLeadTok = Boolean(leadPrimaryTok && tok === leadPrimaryTok);
+            for (let len = maxLen; len >= 4; len--) {
+              if (tok.slice(0, len) !== hp.slice(hpIdx, hpIdx + len)) continue;
+              if (
+                matchCompoundStemPartition(
+                  hpIdx + len,
+                  segCount + 1,
+                  usedMask | (1 << tIdx),
+                  usedLead || isLeadTok
+                )
+              ) {
+                return true;
+              }
+            }
+          }
+          return false;
+        };
+        if (matchCompoundStemPartition(0, 0, 0, false)) return true;
+      }
+    }
     return false;
   };
 
@@ -2203,11 +2255,46 @@ export function inspectSourceDomainProvenance(source: {
     const rawPrefix = titleWithoutVia.slice(0, sepMatch.index ?? 0).trim();
     if (rawPrefix && !/\s+(?:[|–—]\s*|-\s+)/.test(rawPrefix)) {
       const leadOrg = rawPrefix.split(/\s*[/:\u2215]\s*/)[0].trim();
-      const leadWords = leadOrg.split(/\s+/).filter(Boolean);
+      const leadWords = leadOrg
+        .replace(/\([^)]*\)/g, ' ')
+        .trim()
+        .split(/\s+/)
+        .filter(Boolean);
       const leadNorm = normAscii(leadOrg);
       const primaryHostToken = hostTokens[hostTokens.length - 1];
       const srcIdStartsWithPrimaryHost = srcIdLower.startsWith(`${primaryHostToken}-`);
       const srcIdStartsWithAnyHost = hostTokens.some((hp) => srcIdLower.startsWith(`${hp}-`));
+      const pathSegments = !isDirectFileAsset
+        ? parsed.pathname
+            .split('/')
+            .map((seg) => {
+              let dec = seg;
+              try {
+                dec = decodeURIComponent(seg);
+              } catch {
+                // Keep raw segment if percent-decoding fails
+              }
+              return normAscii(dec)
+                .replace(/\.[a-z0-9]{2,5}$/i, '')
+                .replace(/[^a-z0-9]+/g, '-')
+                .replace(/^-+|-+$/g, '');
+            })
+            .filter((seg) => seg.length >= 4)
+        : [];
+      const pubTopicTokens = normAscii(candidatePub.replace(/\([^)]*\)/g, ' '))
+        .split(/[^a-z0-9]+/)
+        .filter((t) => t.length >= 4 && !pubStop.has(t));
+      const candidateMatchesUrlPathSlug =
+        !isDirectFileAsset &&
+        !hasInstitutionalRoot &&
+        pubWords.length >= 2 &&
+        pathSegments.length > 0 &&
+        ((pubSlug.length >= 4 &&
+          pathSegments.some((seg) => seg === pubSlug || seg.includes(pubSlug))) ||
+          (pubTopicTokens.length > 0 &&
+            pathSegments.some((seg) =>
+              pubTopicTokens.some((tok) => tok.length >= 6 && (seg === tok || seg.includes(tok)))
+            )));
       const leadAcronyms = new Set<string>();
       for (const pm of leadOrg.matchAll(/\(([\p{L}\p{N}]{2,12})\)/gu)) {
         leadAcronyms.add(normAscii(pm[1]).replace(/[^a-z0-9]/g, ''));
@@ -2223,6 +2310,7 @@ export function inspectSourceDomainProvenance(source: {
       const isVerifiedInstitutionalHostLead = leadHasHostAcronym || leadHasInstitutionalRoot;
       if (
         isVerifiedInstitutionalHostLead ||
+        (!idEncodesPub && candidateMatchesUrlPathSlug) ||
         (!viaAnnotMatch && !idEncodesPub && !hasParenAcronym)
       ) {
         const isStatuteOrDocTitle =
