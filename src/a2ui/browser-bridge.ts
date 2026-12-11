@@ -117,6 +117,7 @@ export function syncA2uiToArtifactDir(input: {
 }
 
 export const A2UI_PING_PONG_DEFAULT_PORT = 44820;
+export const A2UI_PING_PONG_MAX_HEADER_SIZE = 262144;
 
 export interface A2uiPingPongPayload {
   runId?: string;
@@ -324,7 +325,9 @@ export function startA2uiPingPongListener(options?: {
       'R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7',
       'base64'
     );
-    const server = http.createServer((req, res) => {
+    const server = http.createServer(
+      { maxHeaderSize: A2UI_PING_PONG_MAX_HEADER_SIZE },
+      (req, res) => {
       res.setHeader('Access-Control-Allow-Origin', '*');
       res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
       res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
@@ -432,11 +435,12 @@ export function startA2uiPingPongListener(options?: {
           }
         };
 
-        let body = '';
-        req.on('data', (chunk) => {
-          body += chunk.toString('utf-8');
+        const bodyChunks: Buffer[] = [];
+        req.on('data', (chunk: Buffer) => {
+          bodyChunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
         });
         req.on('end', () => {
+          const body = Buffer.concat(bodyChunks).toString('utf-8');
           if (handled) {
             sendAck({ ok: true, duplicate: true });
             return;

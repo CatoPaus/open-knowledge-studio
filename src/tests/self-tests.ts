@@ -7,7 +7,7 @@ import { fileURLToPath } from 'url';
 import { DECISIONS_API_URL, DEFAULT_EN_UI_LOCALE, DEFAULT_ICM_LOCALE, DEFAULT_LOCKED_VOICE_VERBATIM_STYLE, GEMINI_4_CARBON_MODEL, GEMINI_4_HYDROGEN_MODEL, GEMINI_4_NEON_MODEL, GEMINI_DECISION_MODEL, GEMINI_FLASH_TTS_MODEL, GEMINI_NANO_BANANA_MODEL, INTERACTIONS_API_URL, type IcmLocalePack, MAX_TTS_CHARS_PER_CALL, VOICES_API_URL, buildGoogleDecisionsRequestBody, buildInteractionInputSteps, buildJevDecisionsRequestBody, buildOpenAiDecisionsRequestBody, buildVoiceLockQaSpec, clampThinkingLevelForModel, computeVoiceLockFingerprint, condenseVoiceDesignPromptForRetry, createPromptedVoice, deleteStoredVoice, detectMediaMimeAndExtension, ensureWorkspaceLockedVoice, evaluateDecisions, evaluateVoiceLockQaAnswers, generateFlashTtsAudioInteraction, getPrebuiltStudioVoiceProfile, inferBcp47LanguageCode, isCustomVoiceId, isPrebuiltStudioVoiceName, loadDotEnvIfExists, loadStagePromptContract, loadWorkspaceLocale, mergeIcmLocalePack, normalizeDecisionAnswers, normalizeGemini4ModelId, parseWavMetadata, renderPromptTemplate, resampleWav16BitMono, resolveOksModelStack, resolveWorkspaceLocalePath, routeStageComputeWithDecision, saveWorkspaceLocale, selectGemini4TierModel, splitTtsTranscriptIntoSafeChunks, streamGemini4Interaction, supportsMidConversationSystemInput, sanitizeStyleForLockedVoice, wrapPcm16InWavHeader } from '../interactions/index.js';
 import { type OkfAdjudicationItem, appendBundleLog, applyIntermissionAdjudications, cleanGroundingLinks, curateOkfSources, decodeHtmlEntities, enrichBareDomainSourceTitle, extractHtmlModifiedFromSnippet, extractHtmlTitleFromSnippet, extractIntermissionAdjudications, extractPdfModifiedFromLatin1, findTrailingRelatedConceptsHeadingIndex, formatSourceUrlMiddleEllipsis, generateSourceSlugId, getCanonicalSourceDedupeKeys, getOkfTrustTier, healOrphanOkfFootnotes, inferSourceMimeTypeFromUrl, injectBidirectionalBundleLinks, inspectReferenceExtractionIntegrity, inspectSourceDomainProvenance, isDynamicClockEchoLastModified, isInternalConceptLinkBullet, isLowSignalGroundingUrl, isMultiRecordArchiveUrl, isOkfBlank, isOkfStale, isOkfStatusCurrent, isPdfBlockedByBrowserCsp, mergeConceptDocuments, mergeStage1PublicGapAddendum, normalizeCanonicalSourceUrl, normalizeHttpMimeType, normalizeOkfActor, normalizeOkfSources, normalizeOkfTags, parseOkfDocument, parseOkfTimestampMs, parsePdfDateToIso, regenerateBundleIndexes, resolveRedirect, sanitizeDominantScriptBpeOutliers, serializeOkfDocument, shouldUpgradeSourceTitle, stripTrailingEmptyCitationSection, stripTrailingPortalViewChrome, syncRunToBundle, transliterateNordicAscii, truncateSlugAtWordBoundary, validateOkfBundle } from '../okf/index.js';
 import { OKF_VIZ_CSS, OKF_VIZ_JS, detectIcmDomainMode, detectIcmLanguage, generateBundleVisualization, walkBundleConcepts } from '../viz/index.js';
-import { A2UI_BASIC_CATALOG_ID, A2UI_ICM_CATALOG_ID, A2UI_STUDIO_CSS, A2UI_STUDIO_JS, type A2uiEnvelopeMessage, type A2uiUpdateComponentsMessage, type A2uiUpdateDataModelMessage, DEFAULT_MAX_ARTIFACT_AUDIO_BYTES, cleanChecklistLabel, closeActiveA2uiPingPongListener, extractChecklistGroupsFromMarkdown, extractDiagramsFromMarkdown, generateA2uiSurface, hasAntigravityBrowserCapability, isAllowedA2uiMediaUrl, normalizeStage2ForA2ui, setJsonPointer, startA2uiPingPongListener, syncA2uiToArtifactDir, validateA2uiSurfaceMessages } from '../a2ui/index.js';
+import { A2UI_BASIC_CATALOG_ID, A2UI_ICM_CATALOG_ID, A2UI_PING_PONG_MAX_HEADER_SIZE, A2UI_STUDIO_CSS, A2UI_STUDIO_JS, type A2uiEnvelopeMessage, type A2uiUpdateComponentsMessage, type A2uiUpdateDataModelMessage, DEFAULT_MAX_ARTIFACT_AUDIO_BYTES, cleanChecklistLabel, closeActiveA2uiPingPongListener, extractChecklistGroupsFromMarkdown, extractDiagramsFromMarkdown, generateA2uiSurface, hasAntigravityBrowserCapability, isAllowedA2uiMediaUrl, normalizeStage2ForA2ui, setJsonPointer, startA2uiPingPongListener, syncA2uiToArtifactDir, validateA2uiSurfaceMessages } from '../a2ui/index.js';
 import { checkOkfBundleDrift, checkUpstreamSpecs, computeNormalizedSourceSha256, formatIcmPipelineStatus, formatOkfBundleDrift, getIcmPipelineStatus, getOkfBundleInventory, validateIcmWorkspace } from '../ops/index.js';
 import { type VerifyOkfOptions, buildDefaultVoiceLockPrompt, buildStage2AdjudicationsPreamble, classifyBlockRegisterHeuristic, directSemanticDualVoiceAssignment, enforceSemanticDualVoiceSlotBalance, ensureWorkspaceLocaleConfig, extractAttestedDottedAbbreviations, loadWorkspaceLayers, loadWorkspaceLayersWithDecisionRanking, mergeConsecutiveSpeakerTurns, prepareTextForStudioTts, resolveDownstreamRunId, resolveStage1PublicGapsFlow, resolveStage4LanguageCode, resolveStage4VoiceDesignPrompt, runStage1Flow, runStage2Flow, runStage3Flow, runStage4Flow, sanitizeSpokenJson, sanitizeTtsStyleInstruction, segmentStage4DialogueTurns, selectStage1GapCandidates, verifyOkfConcept } from '../pipeline/index.js';
 
@@ -14297,6 +14297,123 @@ export async function runIcmSelfTests(): Promise<{ passed: number }> {
           !pass2Merged.markdown.includes('[SELECT:'),
         `P9.u attaches DEFAULT_LOCKED_VOICE_VERBATIM_STYLE to non-English locked-voice Stage 4 turns, includes select-value conflicts in gap candidates, matches [SELECT:...] option values with note preservation, and preserves prior gap-addendum bullets across incremental --resolve-gaps runs (styles=${JSON.stringify(capturedStage4Styles)}, adjs2=${JSON.stringify(p9uAdjs2)})`
       );
+    }
+
+    // Phase P9.v: Intermission Ping-Pong header-overflow prevention (clean POST URL without ?payload= + 256 KiB maxHeaderSize + slimmed GIF beacon payload)
+    {
+      const p9vHooks: Record<string, any> = {};
+      new Function('window', A2UI_STUDIO_JS)({ __ICM_TEST_HOOKS__: p9vHooks });
+      const resolvedAdjudications: Record<string, string> = {};
+      const adjudicationNotes: Record<string, string> = {};
+      for (let idx = 1; idx <= 8; idx++) {
+        resolvedAdjudications[`item-${idx}-statutory-conflict`] =
+          `07:00–16:30 «Section § ${idx}» verified across primary registry record #${idx} (83.3 % ± 0.2 %; ` +
+          'empirical multi-sentence adjudication summary '.repeat(12) +
+          `).`;
+        adjudicationNotes[`item-${idx}-statutory-conflict`] =
+          `Authoritative statutory note § ${idx} — effective 2025-06-01 (` +
+          'verified primary evidence '.repeat(8) +
+          `).`;
+      }
+      const fullPayloadObj = {
+        runId: 'p9v-large-adjudication-run',
+        verifierActor: 'human:reviewer',
+        rejectedSources: ['src-peripheral-1'],
+        replacedSources: { 'src-old-pdf': 'src-official-html' },
+        addedSources: [],
+        resolvedAdjudications,
+        deferredAdjudications: [],
+        adjudicationNotes,
+        agyText: 'AGY prompt mirror:\n' + JSON.stringify({ resolvedAdjudications, adjudicationNotes }, null, 2),
+        cliText: 'npm run cli:verify -- p9v-large-adjudication-run ' + JSON.stringify(resolvedAdjudications),
+        timestamp: '2026-12-11T14:00:00.000Z',
+      };
+      const legacyEncodedQueryBytes = encodeURIComponent(JSON.stringify(fullPayloadObj)).length;
+
+      const tmpP9vDir = fs.mkdtempSync(path.join(os.tmpdir(), 'icm-p9v-pingpong-'));
+      try {
+        // 1. Live POST round-trip using studio.js `buildPingPongTransportTargets().postUrl` (zero `?payload=` on POST)
+        let postPort = 0;
+        const postListenerPromise = startA2uiPingPongListener({
+          port: 0,
+          force: true,
+          workspaceRoot: tmpP9vDir,
+          onListening: (p) => {
+            postPort = p;
+          },
+        });
+        for (let w = 0; w < 40 && postPort === 0; w++) {
+          await new Promise((r) => setTimeout(r, 10));
+        }
+        const targets = p9vHooks.buildPingPongTransportTargets(
+          `http://127.0.0.1:${postPort}/ping-pong?stale=1`,
+          fullPayloadObj
+        );
+        const rpcEnvelope = {
+          version: '1.0',
+          callAgentFunction: {
+            surfaceId: 'icm_p9v_surface',
+            functionCallId: 'verify_p9v_1',
+            callFunction: {
+              '@call': 'verifyOkfSources',
+              catalogId: A2UI_ICM_CATALOG_ID,
+              args: fullPayloadObj,
+            },
+          },
+        };
+        const postRes = await fetch(targets.postUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify(rpcEnvelope),
+        });
+        const postAck = (await postRes.json()) as Record<string, any>;
+        const postOut = await postListenerPromise;
+
+        // 2. Live oversized (>16 KiB URL) GET GIF beacon round-trip verifying `maxHeaderSize: 262144` prevents `HPE_HEADER_OVERFLOW`
+        let gifPort = 0;
+        const gifListenerPromise = startA2uiPingPongListener({
+          port: 0,
+          force: true,
+          workspaceRoot: tmpP9vDir,
+          onListening: (p) => {
+            gifPort = p;
+          },
+        });
+        for (let w = 0; w < 40 && gifPort === 0; w++) {
+          await new Promise((r) => setTimeout(r, 10));
+        }
+        const paddedBeaconObj = {
+          ...targets.beaconPayloadObj,
+          extraPadding: 'x'.repeat(20000),
+        };
+        const oversizedGifUrl = `http://127.0.0.1:${gifPort}/ping-pong?payload=${encodeURIComponent(
+          JSON.stringify(paddedBeaconObj)
+        )}&format=gif`;
+        const gifRes = await fetch(oversizedGifUrl);
+        const gifBuf = Buffer.from(await gifRes.arrayBuffer());
+        const gifOut = await gifListenerPromise;
+
+        assert(
+          A2UI_PING_PONG_MAX_HEADER_SIZE === 262144 &&
+            legacyEncodedQueryBytes > 16384 &&
+            targets.postUrl === `http://127.0.0.1:${postPort}/ping-pong` &&
+            !targets.postUrl.includes('?payload=') &&
+            targets.beaconPayloadObj.agyText === undefined &&
+            targets.beaconPayloadObj.cliText === undefined &&
+            targets.gifBeaconUrl.length < legacyEncodedQueryBytes &&
+            postRes.status === 200 &&
+            postAck.agentFunctionResponse?.functionCallId === 'verify_p9v_1' &&
+            Object.keys(postOut.payload?.resolvedAdjudications || {}).length === 8 &&
+            postOut.payload?.resolvedAdjudications?.['item-1-statutory-conflict']?.includes('07:00–16:30 «Section § 1»') &&
+            oversizedGifUrl.length > 20000 &&
+            gifRes.status === 200 &&
+            gifBuf.subarray(0, 6).toString('ascii') === 'GIF89a' &&
+            Object.keys(gifOut.payload?.resolvedAdjudications || {}).length === 8,
+          `P9.v keeps POST Ping-Pong URL query-free (${targets.postUrl.length} chars vs legacy ${legacyEncodedQueryBytes} query bytes), slims GIF fallback payloads, and accepts >16 KiB GIF beacon URLs (${oversizedGifUrl.length} bytes) via 256 KiB maxHeaderSize`
+        );
+      } finally {
+        fs.rmSync(tmpP9vDir, { recursive: true, force: true });
+      }
     }
   }
 

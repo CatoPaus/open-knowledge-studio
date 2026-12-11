@@ -2965,7 +2965,32 @@
     return effective;
   }
 
+  function buildPingPongTransportTargets(rawEndpoint, payloadObj) {
+    const postUrl = String(rawEndpoint || "http://127.0.0.1:44820/ping-pong")
+      .trim()
+      .replace(/\?.*$/, "");
+    const src = payloadObj && typeof payloadObj === "object" ? payloadObj : {};
+    const beaconPayloadObj = {};
+    const keys = Object.keys(src);
+    for (let i = 0; i < keys.length; i++) {
+      const k = keys[i];
+      if (k === "agyText" || k === "cliText") continue;
+      beaconPayloadObj[k] = src[k];
+    }
+    const gifBeaconUrl =
+      postUrl +
+      "?payload=" +
+      encodeURIComponent(JSON.stringify(beaconPayloadObj)) +
+      "&format=gif";
+    return {
+      postUrl: postUrl,
+      gifBeaconUrl: gifBeaconUrl,
+      beaconPayloadObj: beaconPayloadObj,
+    };
+  }
+
   if (typeof window !== "undefined" && window.__ICM_TEST_HOOKS__) {
+    window.__ICM_TEST_HOOKS__.buildPingPongTransportTargets = buildPingPongTransportTargets;
     window.__ICM_TEST_HOOKS__.formatInlineLatexAndFootnotes = formatInlineLatexAndFootnotes;
     window.__ICM_TEST_HOOKS__.cleanClientChecklistLabel = cleanClientChecklistLabel;
     window.__ICM_TEST_HOOKS__.extractChecklistGroupsClient = extractChecklistGroupsClient;
@@ -7438,14 +7463,12 @@
               },
             };
             actionLog.unshift(rpcCallObj);
-            const basePingPongEndpoint = String(
+            const rawPingPongEndpoint = String(
               resolvePointer(surface.dataModel, "/meta/pingPongUrl") ||
                 (payload && payload.pingPongUrl) ||
                 "http://127.0.0.1:44820/ping-pong"
-            )
-              .trim()
-              .replace(/\?.*$/, "");
-            const url = basePingPongEndpoint + "?payload=" + encodeURIComponent(jsonStr);
+            );
+            const transportTargets = buildPingPongTransportTargets(rawPingPongEndpoint, payloadObj);
             if (typeof navigator !== "undefined" && navigator.clipboard && navigator.clipboard.writeText) {
               navigator.clipboard.writeText(currentPrompts.agyText).catch(function () {});
             }
@@ -7477,10 +7500,10 @@
                 try {
                   ctrl.abort();
                 } catch (_e) {}
-              }, 1200);
+              }, 2500);
             }
 
-            fetch(url, fetchOpts)
+            fetch(transportTargets.postUrl, fetchOpts)
               .then(function (res) {
                 if (abortTimer) clearTimeout(abortTimer);
                 if (res && res.ok) {
@@ -7504,7 +7527,7 @@
                     clearTimeout(beaconTimer);
                     markClipboardFallback();
                   };
-                  img.src = url + "&format=gif";
+                  img.src = transportTargets.gifBeaconUrl;
                 } catch (_e) {
                   markClipboardFallback();
                 }
