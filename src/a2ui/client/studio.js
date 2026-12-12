@@ -732,13 +732,29 @@
         }
       } catch (_e) {}
       if (decSep === ",") {
+        const latinQtyRelatorAbbrRe = /^(?:ca|c|approx|vs|v|cf|incl|excl|max|min)\.$/i;
         const secSet = { "§": true, "§§": true };
         if (p && p.section) secSet[String(p.section).trim().toLowerCase()] = true;
         if (p && p.sections) secSet[String(p.sections).trim().toLowerCase()] = true;
+        if (p && Array.isArray(p.divisions)) {
+          for (let di = 0; di < p.divisions.length; di++) {
+            const dv = String(p.divisions[di] || "").trim();
+            if (dv) secSet[dv.toLowerCase()] = true;
+          }
+        }
+        const uiObj = (localeOrLang && typeof localeOrLang === "object" && localeOrLang.ui) ? localeOrLang.ui : null;
+        if (uiObj) {
+          const uiPrefArr = [uiObj.modulePrefix, uiObj.pillarPrefix, uiObj.casePrefix, uiObj.scenarioPrefix, uiObj.groupPrefix];
+          for (let upi = 0; upi < uiPrefArr.length; upi++) {
+            const upRaw = String(uiPrefArr[upi] || "").replace(/\{[a-zA-Z0-9_]+\}/g, " ").trim().split(/[\s:.,;-]+/)[0] || "";
+            if (/^[\p{L}-]{2,}$/u.test(upRaw)) secSet[upRaw.toLowerCase()] = true;
+          }
+        }
         const approxLower = p && p.approximately ? String(p.approximately).trim().toLowerCase() : "";
         const approxAbbrs = {};
         const clockWords = {};
         const unitLeads = {};
+        const abbrSecSet = {};
         if (p) {
           const unitFields = [
             p.percent, p.degrees, p.degreesCelsius, p.degreesFahrenheit, p.decibels,
@@ -763,7 +779,29 @@
               clockWords[av.toLowerCase()] = true;
             }
             const avFirst = av.split(/\s+/)[0];
-            if (avFirst && unitLeads[avFirst.toLowerCase()]) unitLeads[ak.toLowerCase()] = true;
+            if (avFirst && unitLeads[avFirst.toLowerCase()]) {
+              unitLeads[ak.toLowerCase()] = true;
+            }
+          }
+          for (let ai2 = 0; ai2 < abbrKeys.length; ai2++) {
+            const ak2 = String(abbrKeys[ai2] || "").trim();
+            const av2 = String(abbrMap[abbrKeys[ai2]] || "").trim();
+            if (!ak2 || !av2) continue;
+            const ak2Lower = ak2.toLowerCase();
+            const av2Lower = av2.toLowerCase();
+            if (
+              ak2.slice(-1) === "." &&
+              (ak2.match(/\./g) || []).length === 1 &&
+              !/\s/u.test(av2) &&
+              !approxAbbrs[ak2Lower] &&
+              !clockWords[ak2Lower] &&
+              !clockWords[av2Lower] &&
+              !unitLeads[ak2Lower] &&
+              !unitLeads[av2Lower] &&
+              !latinQtyRelatorAbbrRe.test(ak2)
+            ) {
+              abbrSecSet[av2Lower] = true;
+            }
           }
         }
         s = s.replace(
@@ -789,7 +827,7 @@
               if (intNum >= 1 && (pairedAfter || pairedBefore)) return match;
             }
             const hasUnit =
-              /^[ \t]*(?:%|°[CF]?|dB(?:\(A\))?(?![A-Za-z0-9])|k?m(?:²|³|\^[23])(?![A-Za-z0-9])|(?:km|kg|mg|cm|mm|µm|μm|m|g|ms|s|Hz|kHz|MHz|GHz|kW|MW|GW|W|kWh|MWh|Wh|ppm|ppb|Bq)(?=[.,;:!?)/\s\]]|$))/u.test(afterSlice) ||
+              /^[ \t]*(?:%|°[CF]?|dB(?:\(A\))?(?![A-Za-z0-9])|k?m(?:²|³|\^[23])(?![A-Za-z0-9])|(?:km|kg|mg|cm|mm|µm|μm|m|g|ms|s|Hz|kHz|MHz|GHz|kW|MW|GW|W|kWh|MWh|Wh|ppm|ppb|Bq)(?=\.(?:[\s)\]]|$)|[,;:!?)/\s\]]|$))/u.test(afterSlice) ||
               (function () {
                 const nt = afterSlice.match(/^[ \t]+([\p{L}.]+)(?=[.,;:!?)/\s\]]|$)/u);
                 return Boolean(nt && unitLeads[nt[1].toLowerCase()]);
@@ -798,10 +836,12 @@
             if (prevMatch) {
               const pw = prevMatch[1];
               const pl = pw.toLowerCase();
-              if (pw.indexOf("§") !== -1 || secSet[pl]) return match;
+              if (pw.indexOf("§") !== -1 || secSet[pl] || (!hasUnit && abbrSecSet[pl])) {
+                return match;
+              }
               if (pw.slice(-1) === ".") {
                 const dots = (pw.match(/\./g) || []).length;
-                if (dots < 2 && !approxAbbrs[pl]) return match;
+                if (!hasUnit && dots < 2 && !approxAbbrs[pl] && !latinQtyRelatorAbbrRe.test(pw)) return match;
               } else if (!hasUnit) {
                 if (/^(?=.*\p{Lu})[\p{Lu}\p{N}_-]{2,}$/u.test(pw)) return match;
                 if (/^\p{Lu}[\p{Ll}-]+$/u.test(pw)) {

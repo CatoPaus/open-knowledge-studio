@@ -231,6 +231,7 @@ export interface IcmProsodyLocale {
   per: string;
   atSign?: string;
   dot?: string;
+  divisions?: string[];
   cardinals?: Record<string, string>;
   cardinalTensJoiner?: string;
   cardinalUnitBeforeTen?: boolean;
@@ -516,6 +517,24 @@ export const DEFAULT_ICM_PROSODY_LOCALE: IcmProsodyLocale = {
     'i.e.': 'that is,',
     'vs.': 'versus',
   },
+  divisions: [
+    'chapter',
+    'subchapter',
+    'section',
+    'subsection',
+    'article',
+    'clause',
+    'paragraph',
+    'part',
+    'point',
+    'item',
+    'table',
+    'figure',
+    'annex',
+    'appendix',
+    'module',
+    'number',
+  ],
   voicePersonas: {
     warmGuideFemale:
       'A warm, clear, and reassuring female studio educator in her 30s speaking standard General American English with crisp, word-exact broadcast articulation at a steady, natural pace without hesitation.',
@@ -566,6 +585,9 @@ export function mergeIcmLocalePack(
         cardinals: { ...(DEFAULT_ICM_PROSODY_LOCALE.cardinals || {}) },
         ...(DEFAULT_ICM_PROSODY_LOCALE.lexicon
           ? { lexicon: { ...DEFAULT_ICM_PROSODY_LOCALE.lexicon } }
+          : {}),
+        ...(DEFAULT_ICM_PROSODY_LOCALE.divisions
+          ? { divisions: [...DEFAULT_ICM_PROSODY_LOCALE.divisions] }
           : {}),
         magnitudes: { ...DEFAULT_ICM_PROSODY_LOCALE.magnitudes },
         unitSlashes: { ...DEFAULT_ICM_PROSODY_LOCALE.unitSlashes },
@@ -646,6 +668,22 @@ export function mergeIcmLocalePack(
     }
   }
 
+  let normalizedDivisions: string[] | undefined;
+  if (Array.isArray(rawProsody.divisions)) {
+    const seenDivs = new Set<string>();
+    normalizedDivisions = [];
+    for (const d of rawProsody.divisions) {
+      if (typeof d === 'string' && d.trim()) {
+        const trimmedDiv = d.trim();
+        const lowerDiv = trimmedDiv.toLocaleLowerCase();
+        if (!seenDivs.has(lowerDiv)) {
+          seenDivs.add(lowerDiv);
+          normalizedDivisions.push(trimmedDiv);
+        }
+      }
+    }
+  }
+
   const normalizedCardinals: Record<string, string> = {
     ...(DEFAULT_ICM_PROSODY_LOCALE.cardinals || {}),
   };
@@ -707,6 +745,11 @@ export function mergeIcmLocalePack(
     ...(normalizedLexicon && Object.keys(normalizedLexicon).length > 0
       ? { lexicon: normalizedLexicon }
       : {}),
+    ...(normalizedDivisions && normalizedDivisions.length > 0
+      ? { divisions: normalizedDivisions }
+      : !isNonEnglishPack && DEFAULT_ICM_PROSODY_LOCALE.divisions
+        ? { divisions: [...DEFAULT_ICM_PROSODY_LOCALE.divisions] }
+        : {}),
     magnitudes: {
       ...DEFAULT_ICM_PROSODY_LOCALE.magnitudes,
       ...(rawProsody.magnitudes && typeof rawProsody.magnitudes === 'object'
@@ -735,6 +778,7 @@ export function mergeIcmLocalePack(
       k === 'cardinalsInflect' ||
       k === 'cardinalOneInvariant' ||
       k === 'lexicon' ||
+      k === 'divisions' ||
       k === 'magnitudes' ||
       k === 'unitSlashes' ||
       k === 'abbreviations' ||
@@ -753,6 +797,9 @@ export function mergeIcmLocalePack(
     }
     if (!(typeof rawProsody.dot === 'string' && rawProsody.dot.trim())) {
       delete cleanProsody.dot;
+    }
+    if (!(normalizedDivisions && normalizedDivisions.length > 0)) {
+      delete cleanProsody.divisions;
     }
   }
 

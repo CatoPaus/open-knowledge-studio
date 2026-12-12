@@ -14657,19 +14657,48 @@ export async function runIcmSelfTests(): Promise<{ passed: number }> {
         ...NB_NO_TEST_LOCALE,
         prosody: {
           ...NB_NO_TEST_LOCALE.prosody,
-          approximately: 'cirka',
+          approximately: 'omtrent',
+          divisions: ['kapittel', 'del', 'punkt', 'tabell', 'figur', 'vedlegg', 'artikkel'],
           abbreviations: {
             ...NB_NO_TEST_LOCALE.prosody!.abbreviations,
             'ca.': 'cirka',
+            'vs.': 'versus',
+            'inkl.': 'inkludert',
             'moh.': 'meter over havet',
             'art.': 'artikkel',
+            'kap.': 'kapittel',
+            'pkt.': 'punkt',
+          },
+        },
+      });
+      // Legacy cached `locale.json` without `prosody.divisions` still derives `kapittel` and `punkt` from single-dot `prosody.abbreviations`
+      const p9xNbLegacyAbbrOnly = mergeIcmLocalePack({
+        ...NB_NO_TEST_LOCALE,
+        prosody: {
+          ...NB_NO_TEST_LOCALE.prosody,
+          approximately: 'omtrent',
+          abbreviations: {
+            ...NB_NO_TEST_LOCALE.prosody!.abbreviations,
+            'ca.': 'cirka',
+            'kap.': 'kapittel',
+            'pkt.': 'punkt',
           },
         },
       });
       const rawNbText =
-        'Snitt på 13.3 og 44.9 % svar (83.3 %), trivsel med 4.9 av 5 og miljø (4.0) på 437.6 m² (5.5 m² mot 5.7). Høydemodell 0.00 m ved 34.99 moh., f.eks. 4.1 og ca. 5.5 ved -2.5 °C. Planlagt 14.09.2026 og 19.–30.07.2027 kl. 16.30 (7.00–16.30), lisens NLOD 2.0, OGC WFS 2.0, OKF v0.3, A2UI v1.0, modell Gemini 3.8, § 4.2, art. 5.1 og 1.000 ppm.';
+        'Kapittel 3.1 og kapittel 3.1 om overganger (jf. punkt 10.2, del 3.1, tabell 2.1, figur 1.2 og vedlegg 3.1). Snitt på 13.3 og 44.9 % svar (83.3 %, inkl. 4.5 %), trivsel med 4.9 av 5 og miljø (4.0) på 437.6 m² (5.5 m² vs. 5.7). Høydemodell 0.00 m ved 34.99 moh., f.eks. 4.1 og ca. 5.5 ved -2.5 °C. Planlagt 14.09.2026 og 19.–30.07.2027 kl. 16.30 (7.00–16.30), lisens NLOD 2.0, OGC WFS 2.0, OKF v0.3, A2UI v1.0, modell Gemini 3.8, § 4.2, art. 5.1 og 1.000 ppm.';
       const srvNb = prepareTextForStudioTts(rawNbText, p9xNbLocale);
       const cliNb = String(p9xHooks.normalizeTextForTts(rawNbText, p9xNbLocale));
+      const srvNbLegacy = prepareTextForStudioTts(
+        'I kapittel 3.1 og punkt 10.2 er kravet ca. 5.5.',
+        p9xNbLegacyAbbrOnly
+      );
+      const cliNbLegacy = String(
+        p9xHooks.normalizeTextForTts(
+          'I kapittel 3.1 og punkt 10.2 er kravet ca. 5.5.',
+          p9xNbLegacyAbbrOnly
+        )
+      );
 
       const p9xDeLocale = mergeIcmLocalePack({
         bcp47: 'de-DE',
@@ -14678,6 +14707,7 @@ export async function runIcmSelfTests(): Promise<{ passed: number }> {
           to: 'bis',
           section: 'Paragraph',
           sections: 'Paragraphen',
+          divisions: ['Kapitel', 'Abschnitt', 'Tabelle', 'Abbildung'],
           percent: 'Prozent',
           degreesCelsius: 'Grad Celsius',
           squareMeters: 'Quadratmeter',
@@ -14687,7 +14717,7 @@ export async function runIcmSelfTests(): Promise<{ passed: number }> {
         },
       });
       const srvDe = prepareTextForStudioTts(
-        'Mindestens 1.000 Euro für 25.000 Haushalte bei Temperatur 20.5 °C, Fläche 437.6 m², Quote 83.3 % und Wert von 4.9 gemäß Kapitel 4.2 (z.B. 3.5).',
+        'Kapitel 4.2 regelt mindestens 1.000 Euro für 25.000 Haushalte bei Temperatur 20.5 °C, Fläche 437.6 m², Quote 83.3 % und Wert von 4.9 gemäß Tabelle 2.1 (z.B. 3.5).',
         p9xDeLocale
       );
 
@@ -14697,12 +14727,28 @@ export async function runIcmSelfTests(): Promise<{ passed: number }> {
         prosody: {
           section: 'article',
           sections: 'articles',
+          divisions: ['chapitre', 'article', 'tableau', 'figure'],
           percent: 'pour cent',
         },
       });
       const srvFr = prepareTextForStudioTts(
-        "Un taux de 83.3 % avec une note de 4.9 sur 5 selon l'article 4.2.",
+        "Un taux de 83.3 % avec une note de 4.9 sur 5 selon l'article 4.2 et le chapitre 3.1.",
         p9xFrLocale
+      );
+
+      const p9xEsLocale = mergeIcmLocalePack({
+        bcp47: 'es-ES',
+        languageName: 'Spanish',
+        prosody: {
+          section: 'artículo',
+          sections: 'artículos',
+          divisions: ['capítulo', 'sección', 'artículo', 'parte', 'tabla', 'figura'],
+          percent: 'por ciento',
+        },
+      });
+      const srvEs = prepareTextForStudioTts(
+        'Una puntuación del 4.9 sobre 5 y un aumento del 83.3 % según el capítulo 3.1.',
+        p9xEsLocale
       );
 
       const srvEn = prepareTextForStudioTts(
@@ -14711,13 +14757,15 @@ export async function runIcmSelfTests(): Promise<{ passed: number }> {
       );
 
       assert(
-        srvNb.includes('13,3') &&
+        srvNb.includes('Kapittel 3.1 og kapittel 3.1') &&
+          srvNb.includes('punkt 10.2, del 3.1, tabell 2.1, figur 1.2 og vedlegg 3.1') &&
+          srvNb.includes('13,3') &&
           srvNb.includes('44,9 prosent') &&
-          srvNb.includes('83,3 prosent') &&
+          srvNb.includes('83,3 prosent, inkludert 4,5 prosent') &&
           srvNb.includes('4,9 av 5') &&
           srvNb.includes('(4,0)') &&
           srvNb.includes('437,6 kvadratmeter') &&
-          srvNb.includes('5,5 kvadratmeter mot 5,7).') &&
+          srvNb.includes('5,5 kvadratmeter versus 5,7).') &&
           srvNb.includes('0,00 meter ved 34,99 meter over havet') &&
           srvNb.includes('for eksempel 4,1 og cirka 5,5 ved -2,5 grader') &&
           srvNb.includes('14.09.2026') &&
@@ -14732,24 +14780,35 @@ export async function runIcmSelfTests(): Promise<{ passed: number }> {
           srvNb.includes('paragraf 4.2') &&
           srvNb.includes('artikkel 5.1') &&
           srvNb.includes('1.000 ppm') &&
+          cliNb.includes('Kapittel 3.1 og kapittel 3.1') &&
+          cliNb.includes('punkt 10.2, del 3.1, tabell 2.1, figur 1.2 og vedlegg 3.1') &&
           cliNb.includes('4,9 av 5') &&
           cliNb.includes('437,6') &&
+          cliNb.includes('5,5') &&
+          cliNb.includes('5,7') &&
           cliNb.includes('NLOD 2.0') &&
           cliNb.includes('14.09.2026') &&
+          srvNbLegacy.includes('kapittel 3.1 og punkt 10.2 er kravet cirka 5,5.') &&
+          cliNbLegacy.includes('kapittel 3.1 og punkt 10.2') &&
+          cliNbLegacy.includes('5,5.') &&
+          srvDe.includes('Kapitel 4.2 regelt') &&
           srvDe.includes('1.000 Euro für 25.000 Haushalte') &&
           srvDe.includes('Temperatur 20,5 Grad Celsius') &&
           srvDe.includes('Fläche 437,6 Quadratmeter') &&
           srvDe.includes('Quote 83,3 Prozent') &&
           srvDe.includes('Wert von 4,9') &&
-          srvDe.includes('Kapitel 4.2') &&
+          srvDe.includes('Tabelle 2.1') &&
           srvDe.includes('(zum Beispiel 3,5)') &&
           srvFr.includes('83,3 pour cent') &&
           srvFr.includes('4,9 sur 5') &&
-          srvFr.includes("l'article 4.2") &&
+          srvFr.includes("l'article 4.2 et le chapitre 3.1") &&
+          srvEs.includes('del 4,9 sobre 5') &&
+          srvEs.includes('del 83,3 por ciento') &&
+          srvEs.includes('capítulo 3.1') &&
           srvEn.includes('437.6 square meters') &&
           srvEn.includes('4.9 out of 5') &&
           srvEn.includes('83.3 percent'),
-        `P9.x normalizes raw JSON/API dot-decimal quantities to comma-decimals in CLDR comma-decimal locales via Intl.NumberFormat while preserving multi-dot dates, dotted 24h times, CLDR dot-grouped thousands, section designators, and standard/version identifiers (nb=${JSON.stringify(srvNb)}, de=${JSON.stringify(srvDe)}, fr=${JSON.stringify(srvFr)}, en=${JSON.stringify(srvEn)})`
+        `P9.x/P9.y normalizes raw JSON/API dot-decimal quantities to comma-decimals in CLDR comma-decimal locales via Intl.NumberFormat while preserving multi-dot dates, dotted 24h times, CLDR dot-grouped thousands, Layer-3 ISO 2145 division/section designators, and standard/version identifiers (nb=${JSON.stringify(srvNb)}, nbLegacy=${JSON.stringify(srvNbLegacy)}, cliNb=${JSON.stringify(cliNb)}, de=${JSON.stringify(srvDe)}, fr=${JSON.stringify(srvFr)}, es=${JSON.stringify(srvEs)}, en=${JSON.stringify(srvEn)})`
       );
     }
   }

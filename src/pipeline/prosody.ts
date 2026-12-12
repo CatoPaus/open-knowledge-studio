@@ -5,6 +5,7 @@ import {
   DEFAULT_ICM_LOCALE,
   type IcmLocalePack,
   type IcmProsodyLocale,
+  type IcmUiLocale,
   inferBcp47LanguageCode,
   loadWorkspaceLocale,
   mergeIcmLocalePack,
@@ -108,24 +109,38 @@ function resolveCldrNumberSeparators(bcp47Tag: string): { decimal: string; group
   }
 }
 
+const LATIN_QTY_RELATOR_ABBR_RE = /^(?:ca|c|approx|vs|v|cf|incl|excl|max|min)\.$/i;
+
 /**
  * Normalizes raw JSON/API dot-decimal quantities (`4.9` -> `4,9`, `437.6` -> `437,6`, `0.00` -> `0,00`)
  * into the target BCP-47 locale's CLDR decimal sign (`','`) per ISO 80000-1 §7.3.2 & ECMA-402 `Intl.NumberFormat`
- * so neural TTS decoders never verbalize decimal points literally (e.g. `"punktum"` instead of `"komma"`),
- * while preserving multi-dot dates/versions/IPs (`14.09.2026`, `1.2.3`), CLDR dot-grouped thousands (`1.000`, `25.000`),
- * dotted 24-hour clock times (`kl. 16.30`, `7.00–16.30`), statutory section/clause designators (`§ 4.2`, `art. 5.1`),
- * and uppercase/proper-noun standard or product version identifiers (`NLOD 2.0`, `WFS 2.0`, `Gemini 3.8`).
+ * so neural TTS decoders never verbalize decimal points literally, while preserving multi-dot dates/versions/IPs
+ * (`14.09.2026`, `1.2.3`), CLDR dot-grouped thousands (`1.000`, `25.000`), dotted 24-hour clock times (`16.30`,
+ * `7.00–16.30`), Layer-3 localized ISO 2145 division/section/clause designators (`prosody.divisions`, `prosody.section`,
+ * `prosody.abbreviations`), and uppercase/proper-noun standard or product version identifiers (`NLOD 2.0`, `WFS 2.0`, `Gemini 3.8`).
  */
 function normalizeLocaleDecimalSeparators(
   input: string,
   bcp47Tag: string,
-  prosody: IcmProsodyLocale | null
+  prosody: IcmProsodyLocale | null,
+  ui?: Partial<IcmUiLocale> | null
 ): string {
   const seps = resolveCldrNumberSeparators(bcp47Tag);
   if (seps.decimal !== ',') return input;
 
+  const uiPrefixNouns = [
+    ui?.modulePrefix,
+    ui?.pillarPrefix,
+    ui?.casePrefix,
+    ui?.scenarioPrefix,
+    ui?.groupPrefix,
+  ]
+    .filter((w): w is string => typeof w === 'string' && w.trim().length > 0)
+    .map((w) => w.replace(/\{[a-zA-Z0-9_]+\}/g, ' ').trim().split(/[\s:.,;-]+/)[0] || '')
+    .filter((w) => /^[\p{L}-]{2,}$/u.test(w));
+
   const sectionTokensLower = new Set<string>(
-    ['§', '§§', prosody?.section, prosody?.sections]
+    ['§', '§§', prosody?.section, prosody?.sections, ...(prosody?.divisions || []), ...uiPrefixNouns]
       .filter((w): w is string => typeof w === 'string' && w.trim().length > 0)
       .map((w) => w.trim().toLocaleLowerCase())
   );
@@ -144,9 +159,11 @@ function normalizeLocaleDecimalSeparators(
   );
   const clockWordsLower = new Set<string>();
   for (const [k, v] of Object.entries(prosody?.abbreviations || {})) {
-    if (/^(?:kl|hr|h)\.?$/i.test(String(k || '').trim()) && v) {
-      clockWordsLower.add(String(k).trim().toLocaleLowerCase());
-      clockWordsLower.add(String(v).trim().toLocaleLowerCase());
+    const trimmedKey = String(k || '').trim();
+    const trimmedVal = String(v || '').trim();
+    if (/^(?:kl|hr|h)\.?$/i.test(trimmedKey) && trimmedVal) {
+      clockWordsLower.add(trimmedKey.toLocaleLowerCase());
+      clockWordsLower.add(trimmedVal.toLocaleLowerCase());
     }
   }
   const localizedUnitLeadsLower = new Set<string>(
@@ -179,13 +196,29 @@ function normalizeLocaleDecimalSeparators(
       .filter((w): w is string => typeof w === 'string' && w.trim().length > 0)
       .map((w) => w.trim().split(/\s+/)[0].toLocaleLowerCase())
   );
+  const abbrDivisionTokensLower = new Set<string>();
   for (const [abbrKey, abbrVal] of Object.entries(prosody?.abbreviations || {})) {
-    const firstWord = String(abbrVal || '')
-      .trim()
-      .split(/\s+/)[0]
-      ?.toLocaleLowerCase();
-    if (abbrKey && firstWord && localizedUnitLeadsLower.has(firstWord)) {
-      localizedUnitLeadsLower.add(String(abbrKey).trim().toLocaleLowerCase());
+    const trimmedKey = String(abbrKey || '').trim();
+    const trimmedVal = String(abbrVal || '').trim();
+    const firstWord = trimmedVal.split(/\s+/)[0]?.toLocaleLowerCase();
+    if (trimmedKey && firstWord && localizedUnitLeadsLower.has(firstWord)) {
+      localizedUnitLeadsLower.add(trimmedKey.toLocaleLowerCase());
+      continue;
+    }
+    const keyLower = trimmedKey.toLocaleLowerCase();
+    const valLower = trimmedVal.toLocaleLowerCase();
+    if (
+      trimmedKey.endsWith('.') &&
+      (trimmedKey.match(/\./g) || []).length === 1 &&
+      trimmedVal &&
+      !/\s/u.test(trimmedVal) &&
+      !approxAbbrevsLower.has(keyLower) &&
+      !clockWordsLower.has(keyLower) &&
+      !clockWordsLower.has(valLower) &&
+      !localizedUnitLeadsLower.has(valLower) &&
+      !LATIN_QTY_RELATOR_ABBR_RE.test(trimmedKey)
+    ) {
+      abbrDivisionTokensLower.add(valLower);
     }
   }
 
@@ -238,7 +271,7 @@ function normalizeLocaleDecimalSeparators(
 
       // Check whether the number is immediately followed by `%`, `°`, or an SI / localized unit
       const hasTrailingQuantityUnit =
-        /^[ \t]*(?:%|°[CF]?|dB(?:\(A\))?(?![A-Za-z0-9])|k?m(?:²|³|\^[23])(?![A-Za-z0-9])|(?:km|kg|mg|cm|mm|µm|μm|m|g|ms|s|Hz|kHz|MHz|GHz|kW|MW|GW|W|kWh|MWh|Wh|ppm|ppb|Bq)(?=[.,;:!?)/\s\]]|$))/u.test(
+        /^[ \t]*(?:%|°[CF]?|dB(?:\(A\))?(?![A-Za-z0-9])|k?m(?:²|³|\^[23])(?![A-Za-z0-9])|(?:km|kg|mg|cm|mm|µm|μm|m|g|ms|s|Hz|kHz|MHz|GHz|kW|MW|GW|W|kWh|MWh|Wh|ppm|ppb|Bq)(?=\.(?:[\s)\]]|$)|[,;:!?)/\s\]]|$))/u.test(
           afterSlice
         ) ||
         (() => {
@@ -246,17 +279,26 @@ function normalizeLocaleDecimalSeparators(
           return Boolean(nextTok && localizedUnitLeadsLower.has(nextTok[1].toLocaleLowerCase()));
         })();
 
-      // 4. Check preceding word for section designators, structural abbreviations, uppercase acronyms, or proper-noun versions
+      // 4. Check preceding word for ISO 2145 division/section designators, structural abbreviations, uppercase acronyms, or proper-noun versions
       const prevWordMatch = beforeTrim.match(/([\p{L}\p{N}.§_-]+)$/u);
       if (prevWordMatch) {
         const prevWord = prevWordMatch[1];
         const prevLower = prevWord.toLocaleLowerCase();
-        if (prevWord.includes('§') || sectionTokensLower.has(prevLower)) {
+        if (
+          prevWord.includes('§') ||
+          sectionTokensLower.has(prevLower) ||
+          (!hasTrailingQuantityUnit && abbrDivisionTokensLower.has(prevLower))
+        ) {
           return match;
         }
         if (prevWord.endsWith('.')) {
           const dotCount = (prevWord.match(/\./g) || []).length;
-          if (dotCount < 2 && !approxAbbrevsLower.has(prevLower)) {
+          if (
+            !hasTrailingQuantityUnit &&
+            dotCount < 2 &&
+            !approxAbbrevsLower.has(prevLower) &&
+            !LATIN_QTY_RELATOR_ABBR_RE.test(prevWord)
+          ) {
             return match;
           }
         } else if (!hasTrailingQuantityUnit) {
@@ -311,16 +353,23 @@ export function prepareTextForStudioTts(
   const targetBase = canonicalProsodyBaseLang(targetTag);
 
   let prosody: IcmProsodyLocale | null = null;
+  let uiLocale: Partial<IcmUiLocale> | null = null;
   if (explicitPack && explicitPack.prosody) {
-    prosody = mergeIcmLocalePack(explicitPack).prosody;
+    const mergedExplicit = mergeIcmLocalePack(explicitPack);
+    prosody = mergedExplicit.prosody;
+    if (explicitPack.ui || !/^en(?:-|$)/i.test(mergedExplicit.bcp47) === false) {
+      uiLocale = explicitPack.ui || mergedExplicit.ui;
+    }
   } else if (workspaceRoot) {
     const wsLocale = loadWorkspaceLocale(workspaceRoot);
     if (wsLocale.hasCustomFile && canonicalProsodyBaseLang(wsLocale.bcp47) === targetBase) {
       prosody = wsLocale.prosody;
+      uiLocale = wsLocale.ui;
     }
   }
   if (!prosody && targetBase === 'en') {
     prosody = DEFAULT_ICM_LOCALE.prosody;
+    uiLocale = DEFAULT_ICM_LOCALE.ui;
   }
 
   const withoutFences = raw.replace(/^```[\s\S]*?^```\s*$/gm, ' ');
@@ -650,8 +699,8 @@ export function prepareTextForStudioTts(
     .replace(/(?<![:\p{L}\p{N}-])\b0([1-9]:[0-5]\d)\b(?![:\p{L}\p{N}-])/gu, '$1');
 
   // Normalize raw JSON/API dot-decimal quantities (`4.9` -> `4,9`, `437.6` -> `437,6`) to CLDR comma decimals
-  // for comma-decimal BCP-47 locales before `%`, abbreviation, and unit verbalization (ISO 80000-1 §7.3.2).
-  s = normalizeLocaleDecimalSeparators(s, targetTag, p);
+  // for comma-decimal BCP-47 locales before `%`, abbreviation, and unit verbalization (ISO 80000-1 §7.3.2 & ISO 2145).
+  s = normalizeLocaleDecimalSeparators(s, targetTag, p, uiLocale);
 
   // Expand percentages, inequalities, and temperatures
   s = s
