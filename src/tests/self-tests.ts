@@ -7,7 +7,7 @@ import { fileURLToPath } from 'url';
 import { DECISIONS_API_URL, DEFAULT_EN_UI_LOCALE, DEFAULT_ICM_LOCALE, DEFAULT_LOCKED_VOICE_VERBATIM_STYLE, GEMINI_4_CARBON_MODEL, GEMINI_4_HYDROGEN_MODEL, GEMINI_4_NEON_MODEL, GEMINI_DECISION_MODEL, GEMINI_FLASH_TTS_MODEL, GEMINI_NANO_BANANA_MODEL, INTERACTIONS_API_URL, type IcmLocalePack, MAX_TTS_CHARS_PER_CALL, VOICES_API_URL, buildGoogleDecisionsRequestBody, buildInteractionInputSteps, buildJevDecisionsRequestBody, buildOpenAiDecisionsRequestBody, buildVoiceLockQaSpec, clampThinkingLevelForModel, computeVoiceLockFingerprint, condenseVoiceDesignPromptForRetry, createPromptedVoice, deleteStoredVoice, detectMediaMimeAndExtension, ensureWorkspaceLockedVoice, evaluateDecisions, evaluateVoiceLockQaAnswers, generateFlashTtsAudioInteraction, getPrebuiltStudioVoiceProfile, inferBcp47LanguageCode, isCustomVoiceId, isPrebuiltStudioVoiceName, loadDotEnvIfExists, loadStagePromptContract, loadWorkspaceLocale, mergeIcmLocalePack, normalizeDecisionAnswers, normalizeGemini4ModelId, parseWavMetadata, renderPromptTemplate, resampleWav16BitMono, resolveOksModelStack, resolveWorkspaceLocalePath, routeStageComputeWithDecision, saveWorkspaceLocale, selectGemini4TierModel, splitTtsTranscriptIntoSafeChunks, streamGemini4Interaction, supportsMidConversationSystemInput, sanitizeStyleForLockedVoice, wrapPcm16InWavHeader } from '../interactions/index.js';
 import { type OkfAdjudicationItem, appendBundleLog, applyIntermissionAdjudications, cleanGroundingLinks, curateOkfSources, decodeHtmlEntities, enrichBareDomainSourceTitle, extractHtmlModifiedFromSnippet, extractHtmlTitleFromSnippet, extractIntermissionAdjudications, extractPdfModifiedFromLatin1, findTrailingRelatedConceptsHeadingIndex, formatSourceUrlMiddleEllipsis, generateSourceSlugId, getCanonicalSourceDedupeKeys, getOkfTrustTier, healOrphanOkfFootnotes, inferSourceMimeTypeFromUrl, injectBidirectionalBundleLinks, inspectReferenceExtractionIntegrity, inspectSourceDomainProvenance, isDynamicClockEchoLastModified, isInternalConceptLinkBullet, isLowSignalGroundingUrl, isMultiRecordArchiveUrl, isOkfBlank, isOkfStale, isOkfStatusCurrent, isPdfBlockedByBrowserCsp, mergeConceptDocuments, mergeStage1PublicGapAddendum, normalizeCanonicalSourceUrl, normalizeHttpMimeType, normalizeOkfActor, normalizeOkfSources, normalizeOkfTags, parseOkfDocument, parseOkfTimestampMs, parsePdfDateToIso, regenerateBundleIndexes, resolveRedirect, sanitizeDominantScriptBpeOutliers, serializeOkfDocument, shouldUpgradeSourceTitle, stripTrailingEmptyCitationSection, stripTrailingPortalViewChrome, syncRunToBundle, transliterateNordicAscii, truncateSlugAtWordBoundary, validateOkfBundle } from '../okf/index.js';
 import { OKF_VIZ_CSS, OKF_VIZ_JS, detectIcmDomainMode, detectIcmLanguage, generateBundleVisualization, walkBundleConcepts } from '../viz/index.js';
-import { A2UI_BASIC_CATALOG_ID, A2UI_ICM_CATALOG_ID, A2UI_PING_PONG_MAX_HEADER_SIZE, A2UI_STUDIO_CSS, A2UI_STUDIO_JS, type A2uiEnvelopeMessage, type A2uiUpdateComponentsMessage, type A2uiUpdateDataModelMessage, DEFAULT_MAX_ARTIFACT_AUDIO_BYTES, cleanChecklistLabel, closeActiveA2uiPingPongListener, extractChecklistGroupsFromMarkdown, extractDiagramsFromMarkdown, generateA2uiSurface, hasAntigravityBrowserCapability, isAllowedA2uiMediaUrl, normalizeStage2ForA2ui, setJsonPointer, startA2uiPingPongListener, syncA2uiToArtifactDir, validateA2uiSurfaceMessages } from '../a2ui/index.js';
+import { A2UI_BASIC_CATALOG_ID, A2UI_ICM_CATALOG_ID, A2UI_PING_PONG_MAX_HEADER_SIZE, A2UI_STUDIO_CSS, A2UI_STUDIO_JS, type A2uiEnvelopeMessage, type A2uiUpdateComponentsMessage, type A2uiUpdateDataModelMessage, DEFAULT_MAX_ARTIFACT_AUDIO_BYTES, DEFAULT_TARGET_ARTIFACT_HTML_BYTES, cleanChecklistLabel, closeActiveA2uiPingPongListener, extractChecklistGroupsFromMarkdown, extractDiagramsFromMarkdown, generateA2uiSurface, hasAntigravityBrowserCapability, isAllowedA2uiMediaUrl, normalizeStage2ForA2ui, setJsonPointer, startA2uiPingPongListener, syncA2uiToArtifactDir, validateA2uiSurfaceMessages } from '../a2ui/index.js';
 import { checkOkfBundleDrift, checkUpstreamSpecs, computeNormalizedSourceSha256, formatIcmPipelineStatus, formatOkfBundleDrift, getIcmPipelineStatus, getOkfBundleInventory, validateIcmWorkspace } from '../ops/index.js';
 import { type VerifyOkfOptions, buildDefaultVoiceLockPrompt, buildStage2AdjudicationsPreamble, classifyBlockRegisterHeuristic, directSemanticDualVoiceAssignment, enforceSemanticDualVoiceSlotBalance, ensureWorkspaceLocaleConfig, extractAttestedDottedAbbreviations, loadWorkspaceLayers, loadWorkspaceLayersWithDecisionRanking, mergeConsecutiveSpeakerTurns, prepareTextForStudioTts, resolveDownstreamRunId, resolveStage1PublicGapsFlow, resolveStage4LanguageCode, resolveStage4VoiceDesignPrompt, runStage1Flow, runStage2Flow, runStage3Flow, runStage4Flow, sanitizeSpokenJson, sanitizeTtsStyleInstruction, segmentStage4DialogueTurns, selectStage1GapCandidates, verifyOkfConcept } from '../pipeline/index.js';
 
@@ -14413,6 +14413,237 @@ export async function runIcmSelfTests(): Promise<{ passed: number }> {
         );
       } finally {
         fs.rmSync(tmpP9vDir, { recursive: true, force: true });
+      }
+    }
+
+    // Phase P9.w: <15 MB non-destructive artifact media compaction (WebP + MP3), UTF-8 BOM + `tracks` manifest tolerance, `gemini-nano-banana-3` 512->1K clamp, and single-word URL-slug Publisher-First provenance parity
+    {
+      const p9wHooks: Record<string, any> = {};
+      new Function('window', A2UI_STUDIO_JS)({ __ICM_TEST_HOOKS__: p9wHooks });
+
+      const cleanSingleSlugSrc = {
+        id: 'altinn-ombudsman',
+        title: 'Altinn — Safety Ombudsman',
+        resource: 'https://info.altinn.no/starte-og-drive/arbeidsforhold/ombudsman/',
+      };
+      const viaSingleSlugSrc = {
+        id: 'altinn-ombudsman',
+        title: 'Altinn — Ombudsman (via info.altinn.no)',
+        resource: 'https://info.altinn.no/starte-og-drive/arbeidsforhold/ombudsman/',
+      };
+      const rivalAcronymSrc = {
+        id: 'privateportal-osha',
+        title: 'Privateportal — OSHA',
+        resource: 'https://info.privateportal.org/workplace/safety/osha/',
+      };
+      const srvCleanSlug = inspectSourceDomainProvenance(cleanSingleSlugSrc);
+      const cliCleanSlug = p9wHooks.inspectClientSourceDomainProvenance(cleanSingleSlugSrc);
+      const srvViaSlug = inspectSourceDomainProvenance(viaSingleSlugSrc);
+      const cliViaSlug = p9wHooks.inspectClientSourceDomainProvenance(viaSingleSlugSrc);
+      const srvRivalAcronym = inspectSourceDomainProvenance(rivalAcronymSrc);
+      const cliRivalAcronym = p9wHooks.inspectClientSourceDomainProvenance(rivalAcronymSrc);
+
+      const tmpP9wRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'icm-p9w-test-'));
+      try {
+        const wsDir = path.join(tmpP9wRoot, 'workspace');
+        const promptsDir = path.join(tmpP9wRoot, 'prompts');
+        const artDir = path.join(tmpP9wRoot, 'artifacts');
+        const runId = 'p9w-compact-studio-1797009000000';
+        const runDir = path.join(wsDir, 'runs', runId);
+        fs.mkdirSync(path.join(wsDir, '_config'), { recursive: true });
+        fs.mkdirSync(path.join(wsDir, 'bundle'), { recursive: true });
+        fs.mkdirSync(promptsDir, { recursive: true });
+        fs.mkdirSync(artDir, { recursive: true });
+        fs.mkdirSync(path.join(runDir, 'stages', '01_research', 'output'), { recursive: true });
+        fs.mkdirSync(path.join(runDir, 'stages', '02_script', 'output'), { recursive: true });
+        const visOutDir = path.join(runDir, 'stages', '03_visuals', 'output');
+        const audOutDir = path.join(runDir, 'stages', '04_audio', 'output');
+        fs.mkdirSync(visOutDir, { recursive: true });
+        fs.mkdirSync(audOutDir, { recursive: true });
+
+        fs.writeFileSync(path.join(wsDir, 'GEMINI.md'), '# Global Identity\n', 'utf-8');
+        fs.writeFileSync(path.join(wsDir, 'CONTEXT.md'), '# Route Context\n', 'utf-8');
+        fs.writeFileSync(path.join(wsDir, '_config', 'voice_guide.md'), '# Voice Guide\n', 'utf-8');
+        fs.writeFileSync(
+          path.join(runDir, 'meta.json'),
+          JSON.stringify({ runId, topic: 'P9.w Compaction', status: 'stage2_completed' }),
+          'utf-8'
+        );
+        fs.writeFileSync(
+          path.join(runDir, 'stages', '01_research', 'output', 'research_summary.md'),
+          [
+            '---',
+            'type: Regulatory Guide',
+            'title: P9.w Compaction Verification',
+            'description: Verifies BOM manifest parsing and <15 MB artifact compaction.',
+            'tags: [compaction, provenance]',
+            'status: stable',
+            'generated: { by: icm-stage1/gemini-4-neon, at: 2026-12-12T06:00:00Z }',
+            'verified:',
+            '  - { by: human:reviewer, at: 2026-12-12T06:05:00Z }',
+            'stale_after: 2027-01-12T06:00:00Z',
+            'sources:',
+            '  - id: govportal-ombudsman',
+            '    title: Govportal — Ombudsman',
+            '    resource: https://info.govportal.org/workplace/safety/ombudsman/',
+            '---',
+            '# Summary',
+            '',
+            'Verified primary record[^govportal-ombudsman].',
+            '',
+            '[^govportal-ombudsman]: Govportal — Ombudsman',
+          ].join('\n'),
+          'utf-8'
+        );
+        fs.writeFileSync(
+          path.join(runDir, 'stages', '02_script', 'output', 'script_draft.json'),
+          JSON.stringify({
+            title: 'P9.w Course',
+            scriptBody: 'Overview narration[^govportal-ombudsman].',
+            overviewVisualPrompt: 'Clean architectural diagram scene with zero embedded text.',
+            totalEstimatedMinutes: 5,
+            trainingModules: [
+              {
+                moduleNumber: 1,
+                title: 'Module 1',
+                durationMinutes: 5,
+                narration: 'Module narration[^govportal-ombudsman].',
+                visualPrompt: 'Sunlit workshop scene with zero text.',
+                slideCues: ['Point A'],
+                actionItem: 'Check procedure.',
+              },
+            ],
+          }),
+          'utf-8'
+        );
+
+        // 1. Test Stage 3 `512` -> `1K` auto-clamp on `gemini-nano-banana-3`
+        fs.writeFileSync(
+          path.join(promptsDir, '03_visuals.md'),
+          [
+            '---',
+            'model: gemini-nano-banana-3',
+            'aspectRatio: "16:9"',
+            'imageSize: "512"',
+            'output:',
+            '  format: image',
+            '---',
+            'Editorial illustration for {{slotTitle}}.',
+          ].join('\n'),
+          'utf-8'
+        );
+        await runStage3Flow({
+          workspaceRoot: wsDir,
+          runId,
+          promptDir: promptsDir,
+          dryRun: true,
+        });
+        const stage3DryPrompt = fs.readFileSync(
+          path.join(runDir, 'stages', '03_visuals', 'input', 'prompt_assembled.md'),
+          'utf-8'
+        );
+
+        // 2. Test UTF-8 BOM (`\uFEFF`) + `tracks` / `visuals` manifest arrays + optional `ffmpeg` WebP/MP3 in-memory compaction
+        const ffmpegProbe = spawnSync('ffmpeg', ['-version'], { stdio: 'ignore', windowsHide: true });
+        const hasFfmpeg = ffmpegProbe.status === 0;
+        let origImgBuf = Buffer.from([0xff, 0xd8, 0xff, 0xd9]);
+        if (hasFfmpeg) {
+          const genJpg = spawnSync(
+            'ffmpeg',
+            [
+              '-hide_banner',
+              '-loglevel',
+              'error',
+              '-f',
+              'lavfi',
+              '-i',
+              'mandelbrot=size=1280x720:rate=1',
+              '-frames:v',
+              '1',
+              '-c:v',
+              'mjpeg',
+              '-q:v',
+              '1',
+              '-f',
+              'image2pipe',
+              'pipe:1',
+            ],
+            { maxBuffer: 10 * 1024 * 1024, windowsHide: true }
+          );
+          if (genJpg.status === 0 && genJpg.stdout.length > 150 * 1024) {
+            origImgBuf = genJpg.stdout;
+          }
+        }
+        const origImgPath = path.join(visOutDir, 'overview.jpg');
+        fs.writeFileSync(origImgPath, origImgBuf);
+
+        const pcm4s = Buffer.alloc(24000 * 4 * 2);
+        for (let s = 0; s < 24000 * 4; s++) {
+          pcm4s.writeInt16LE(Math.round(Math.sin(s * 0.08) * 6000), s * 2);
+        }
+        const origWavBuf = wrapPcm16InWavHeader(pcm4s, 24000, 1);
+        const origWavPath = path.join(audOutDir, 'overview.wav');
+        fs.writeFileSync(origWavPath, origWavBuf);
+
+        // Prepend UTF-8 BOM (`\uFEFF`) and use `visuals` / `tracks` keys as PowerShell scripts often do
+        fs.writeFileSync(
+          path.join(visOutDir, 'visuals_manifest.json'),
+          '\uFEFF' +
+            JSON.stringify({
+              visuals: [{ slotId: 'overview', fileName: 'overview.jpg', caption: 'BOM Caption Preserved' }],
+            }),
+          'utf-8'
+        );
+        fs.writeFileSync(
+          path.join(audOutDir, 'audio_manifest.json'),
+          '\uFEFF' +
+            JSON.stringify({
+              voicesUsed: ['Sulafat', 'Charon'],
+              tracks: [{ slotId: 'overview', fileName: 'overview.wav', voicesUsed: ['Sulafat', 'Charon'] }],
+            }),
+          'utf-8'
+        );
+
+        const surfRes = generateA2uiSurface({
+          workspaceRoot: wsDir,
+          runId,
+          artifactDir: artDir,
+          compressArtifactMedia: true,
+        });
+        const artHtml = fs.readFileSync(surfRes.artifactHtmlPath!, 'utf-8');
+        const diskImgAfter = fs.readFileSync(origImgPath);
+        const diskWavAfter = fs.readFileSync(origWavPath);
+
+        const arrayLenPass = p9wHooks.evaluateFunctionCall(
+          { '@call': 'length', args: { value: ['item-a', 'item-b'], min: 2, max: 2 } },
+          { dataModel: {} },
+          undefined,
+          undefined
+        );
+
+        assert(
+          DEFAULT_TARGET_ARTIFACT_HTML_BYTES === 14 * 1024 * 1024 &&
+            arrayLenPass === true &&
+            srvCleanSlug.domainMismatch === false &&
+            cliCleanSlug.domainMismatch === false &&
+            srvViaSlug.domainMismatch === false &&
+            cliViaSlug.domainMismatch === false &&
+            srvRivalAcronym.domainMismatch === true &&
+            cliRivalAcronym.domainMismatch === true &&
+            stage3DryPrompt.includes('imageSize: "1K"') &&
+            !stage3DryPrompt.includes('imageSize: "512"') &&
+            artHtml.includes('BOM Caption Preserved') &&
+            artHtml.includes('Sulafat & Charon') &&
+            diskImgAfter.equals(origImgBuf) &&
+            diskWavAfter.equals(origWavBuf) &&
+            (!hasFfmpeg ||
+              (origImgBuf.length > 150 * 1024
+                ? artHtml.includes('data:image/webp;base64,') && artHtml.includes('data:audio/mpeg;base64,')
+                : artHtml.includes('data:audio/mpeg;base64,'))),
+          `P9.w compacts a2ui_studio.html inline media to WebP + MP3 (<15 MB target) without mutating lossless files on disk, tolerates UTF-8 BOM + tracks/visuals manifests, clamps gemini-nano-banana-3 512->1K, and keeps server/client Publisher-First URL-slug provenance synchronized`
+        );
+      } finally {
+        fs.rmSync(tmpP9wRoot, { recursive: true, force: true });
       }
     }
   }

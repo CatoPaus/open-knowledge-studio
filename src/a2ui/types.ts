@@ -134,6 +134,8 @@ export interface A2uiSurfaceGenerationOptions {
   outputDir?: string;
   artifactDir?: string;
   maxArtifactAudioBytes?: number;
+  compressArtifactMedia?: boolean;
+  targetArtifactHtmlBytes?: number;
   openBrowser?: boolean;
   enablePingPong?: boolean;
 }

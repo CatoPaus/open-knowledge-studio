@@ -61,7 +61,16 @@ export async function runStage3Flow(input: {
   const contract = loadStagePromptContract(promptName, input.promptDir || './prompts');
   const resolvedModel = contract.model || GEMINI_NANO_BANANA_MODEL;
   const aspectRatio = contract.aspectRatio || '16:9';
-  const imageSize = contract.imageSize || '1K';
+  const rawImageSize = String(contract.imageSize || '1K').trim();
+  const imageSize =
+    /nano-banana-3/i.test(resolvedModel) && /^512(?:px)?$/i.test(rawImageSize)
+      ? '1K'
+      : rawImageSize || '1K';
+  if (imageSize !== rawImageSize && rawImageSize) {
+    console.log(
+      `[Stage 3 Notice]: ${resolvedModel} requires minimum imageSize "1K" (clamping "${rawImageSize}" -> "1K").`
+    );
+  }
   const concurrency = Math.max(1, Math.min(4, input.concurrency ?? 2));
 
   const workspaceLocale = loadWorkspaceLocale(workspacePath);

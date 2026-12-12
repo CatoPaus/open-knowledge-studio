@@ -1,7 +1,8 @@
 import * as fs from 'fs';
 import * as path from 'path';
+import { spawnSync } from 'child_process';
 
-import { DEFAULT_GEMINI_DEEP_MODEL, type IcmLocalePack, detectMediaMimeAndExtension, formatLocaleTemplate, loadWorkspaceLocale, wrapPcm16InWavHeader } from '../interactions/index.js';
+import { DEFAULT_GEMINI_DEEP_MODEL, type IcmLocalePack, detectMediaMimeAndExtension, formatLocaleTemplate, loadWorkspaceLocale, parseWavMetadata, wrapPcm16InWavHeader } from '../interactions/index.js';
 import { type OKFDocument, type OKFSource, type OkfAdjudicationItem, decodeHtmlEntities, enrichBareDomainSourceTitle, extractIntermissionAdjudications, getOkfTrustTier, healOrphanOkfFootnotes, inferSourceMimeTypeFromUrl, injectBidirectionalBundleLinks, isOkfStale, normalizeCanonicalSourceUrl, normalizeHttpMimeType, normalizeOkfTags, normalizeVerified, parseOkfDocument, regenerateBundleIndexes, serializeOkfDocument, shouldUpgradeSourceTitle, transliterateNordicAscii, truncateSlugAtWordBoundary } from '../okf/index.js';
 import { detectIcmDomainMode, detectIcmLanguage, extractConceptLinks, extractLastUrlPathSlug, generateBundleVisualization, getOkfTypeColor, walkBundleConcepts } from '../viz/index.js';
 import { A2UI_BASIC_CATALOG_ID, A2UI_ICM_CATALOG_ID, A2UI_MIME_TYPE, A2UI_PROTOCOL_VERSION, type A2uiBundleRunEntry, type A2uiComponent, type A2uiEnvelopeMessage, type A2uiSurfaceGenerationOptions, type A2uiSurfaceGenerationResult } from './types.js';
@@ -12,6 +13,144 @@ import { validateA2uiSurfaceMessages } from './schema.js';
 import { A2UI_STUDIO_CSS, A2UI_STUDIO_JS } from './client-assets.js';
 
 export const DEFAULT_MAX_ARTIFACT_AUDIO_BYTES = 128 * 1024 * 1024;
+export const DEFAULT_TARGET_ARTIFACT_HTML_BYTES = 14 * 1024 * 1024;
+
+let cachedFfmpegAvailable: boolean | null = null;
+const artifactCompactionCache = new Map<
+  string,
+  { mtimeMs: number; size: number; paramKey: string; mimeType: string; dataBase64: string; byteLength: number }
+>();
+
+function isFfmpegAvailableForArtifactCompaction(): boolean {
+  if (cachedFfmpegAvailable !== null) return cachedFfmpegAvailable;
+  try {
+    const probe = spawnSync('ffmpeg', ['-version'], {
+      stdio: 'ignore',
+      timeout: 3000,
+      windowsHide: true,
+    });
+    cachedFfmpegAvailable = probe.status === 0;
+  } catch {
+    cachedFfmpegAvailable = false;
+  }
+  return cachedFfmpegAvailable;
+}
+
+function compactArtifactImageToWebp(
+  fullPath: string,
+  st: fs.Stats,
+  buf: Buffer
+): { mimeType: string; dataBase64: string; byteLength: number } | null {
+  const paramKey = 'webp:1280:q78';
+  const cached = artifactCompactionCache.get(fullPath);
+  if (cached && cached.mtimeMs === st.mtimeMs && cached.size === st.size && cached.paramKey === paramKey) {
+    return cached;
+  }
+  try {
+    const res = spawnSync(
+      'ffmpeg',
+      [
+        '-hide_banner',
+        '-loglevel',
+        'error',
+        '-f',
+        'image2pipe',
+        '-i',
+        'pipe:0',
+        '-vf',
+        "scale='min(1280,iw)':-2",
+        '-c:v',
+        'libwebp',
+        '-q:v',
+        '78',
+        '-f',
+        'webp',
+        'pipe:1',
+      ],
+      {
+        input: buf,
+        maxBuffer: 24 * 1024 * 1024,
+        timeout: 15000,
+        windowsHide: true,
+      }
+    );
+    if (res.status === 0 && Buffer.isBuffer(res.stdout) && res.stdout.length > 64 && res.stdout.length < buf.length) {
+      const entry = {
+        mtimeMs: st.mtimeMs,
+        size: st.size,
+        paramKey,
+        mimeType: 'image/webp',
+        dataBase64: res.stdout.toString('base64'),
+        byteLength: res.stdout.length,
+      };
+      artifactCompactionCache.set(fullPath, entry);
+      return entry;
+    }
+  } catch {
+    // Graceful fallback to raw image buffer
+  }
+  return null;
+}
+
+function compactArtifactWavToMp3(
+  fullPath: string,
+  st: fs.Stats,
+  wavBuf: Buffer,
+  bitrateKbps: number
+): { mimeType: string; dataBase64: string; byteLength: number } | null {
+  const paramKey = `mp3:24000:1:${bitrateKbps}k`;
+  const cached = artifactCompactionCache.get(fullPath);
+  if (cached && cached.mtimeMs === st.mtimeMs && cached.size === st.size && cached.paramKey === paramKey) {
+    return cached;
+  }
+  try {
+    const res = spawnSync(
+      'ffmpeg',
+      [
+        '-hide_banner',
+        '-loglevel',
+        'error',
+        '-f',
+        'wav',
+        '-i',
+        'pipe:0',
+        '-vn',
+        '-ar',
+        '24000',
+        '-ac',
+        '1',
+        '-c:a',
+        'libmp3lame',
+        '-b:a',
+        `${bitrateKbps}k`,
+        '-f',
+        'mp3',
+        'pipe:1',
+      ],
+      {
+        input: wavBuf,
+        maxBuffer: 32 * 1024 * 1024,
+        timeout: 25000,
+        windowsHide: true,
+      }
+    );
+    if (res.status === 0 && Buffer.isBuffer(res.stdout) && res.stdout.length > 128 && res.stdout.length < wavBuf.length) {
+      const entry = {
+        mtimeMs: st.mtimeMs,
+        size: st.size,
+        paramKey,
+        mimeType: 'audio/mpeg',
+        dataBase64: res.stdout.toString('base64'),
+        byteLength: res.stdout.length,
+      };
+      artifactCompactionCache.set(fullPath, entry);
+      return entry;
+    }
+  } catch {
+    // Graceful fallback to raw audio buffer
+  }
+  return null;
+}
 
 /**
  * Generates an A2UI v1.0 Declarative Surface (`a2ui_surface.json` + `a2ui_surface.jsonl`)
@@ -382,8 +521,9 @@ export function generateA2uiSurface(
       const vManifestPath = path.join(visualsOutDir, 'visuals_manifest.json');
       if (fs.existsSync(vManifestPath)) {
         try {
-          const parsed = JSON.parse(fs.readFileSync(vManifestPath, 'utf-8'));
+          const parsed = JSON.parse(fs.readFileSync(vManifestPath, 'utf-8').replace(/^\uFEFF/, ''));
           if (Array.isArray(parsed?.items)) manifestItems = parsed.items;
+          else if (Array.isArray(parsed?.visuals)) manifestItems = parsed.visuals;
         } catch {
           manifestItems = [];
         }
@@ -460,8 +600,9 @@ export function generateA2uiSurface(
       const aManifestPath = path.join(audioOutDir, 'audio_manifest.json');
       if (fs.existsSync(aManifestPath)) {
         try {
-          const parsed = JSON.parse(fs.readFileSync(aManifestPath, 'utf-8'));
+          const parsed = JSON.parse(fs.readFileSync(aManifestPath, 'utf-8').replace(/^\uFEFF/, ''));
           if (Array.isArray(parsed?.items)) audioItems = parsed.items;
+          else if (Array.isArray(parsed?.tracks)) audioItems = parsed.tracks;
           if (Array.isArray(parsed?.voicesUsed) && parsed.voicesUsed.length > 0) {
             manifestVoiceFallback = parsed.voicesUsed.join(' & ');
           } else if (typeof parsed?.voice === 'string' && parsed.voice.trim()) {
@@ -2223,6 +2364,16 @@ ${A2UI_STUDIO_JS}
       options.maxArtifactAudioBytes >= 0
         ? options.maxArtifactAudioBytes
         : DEFAULT_MAX_ARTIFACT_AUDIO_BYTES;
+    const targetArtifactHtmlBytes =
+      typeof options.targetArtifactHtmlBytes === 'number' &&
+      Number.isFinite(options.targetArtifactHtmlBytes) &&
+      options.targetArtifactHtmlBytes >= 2 * 1024 * 1024
+        ? options.targetArtifactHtmlBytes
+        : DEFAULT_TARGET_ARTIFACT_HTML_BYTES;
+    const shouldCompactArtifactMedia =
+      (options.compressArtifactMedia !== undefined
+        ? options.compressArtifactMedia
+        : !process.argv.includes('--test')) && isFfmpegAvailableForArtifactCompaction();
     const artifactMediaUrisByRun: Record<string, Record<string, string>> = {};
     const allRunKeys = Array.from(runDiscoveredMedia.keys());
     const prioritizedRunKeys = [
@@ -2230,6 +2381,7 @@ ${A2UI_STUDIO_JS}
       ...allRunKeys.filter((k) => k !== activeRunKey).reverse(),
     ];
 
+    let inlineImageBase64Bytes = 0;
     for (const rKey of prioritizedRunKeys) {
       const items = runDiscoveredMedia.get(rKey) || [];
       for (const item of items) {
@@ -2240,12 +2392,74 @@ ${A2UI_STUDIO_JS}
           const buf = fs.readFileSync(item.fullPath);
           if (buf.length > 0 && buf.length <= 12 * 1024 * 1024) {
             const det = detectMediaMimeAndExtension(buf, undefined, 'image');
+            let outMime = det.mimeType;
+            let outB64 = '';
+            if (
+              shouldCompactArtifactMedia &&
+              det.mimeType !== 'image/gif' &&
+              (det.mimeType !== 'image/webp' || buf.length > 220 * 1024) &&
+              buf.length > 140 * 1024
+            ) {
+              const compacted = compactArtifactImageToWebp(item.fullPath, st, buf);
+              if (compacted) {
+                outMime = compacted.mimeType;
+                outB64 = compacted.dataBase64;
+              }
+            }
+            if (!outB64) {
+              outB64 = buf.toString('base64');
+            }
             artifactMediaUrisByRun[rKey] = artifactMediaUrisByRun[rKey] || {};
-            artifactMediaUrisByRun[rKey][item.relUrl] =
-              `data:${det.mimeType};base64,${buf.toString('base64')}`;
+            artifactMediaUrisByRun[rKey][item.relUrl] = `data:${outMime};base64,${outB64}`;
+            inlineImageBase64Bytes += outB64.length;
           }
         } catch {
           // Keep unresolved fallback
+        }
+      }
+    }
+
+    // Choose adaptive MP3 bitrate (48 / 32 / 24 kbps) so total self-contained a2ui_studio.html stays < targetArtifactHtmlBytes (< 15 MB)
+    let audioBitrateKbps = 48;
+    if (shouldCompactArtifactMedia) {
+      let estTotalSeconds = 0;
+      for (const rKey of prioritizedRunKeys) {
+        for (const item of runDiscoveredMedia.get(rKey) || []) {
+          if (item.kind !== 'audio') continue;
+          try {
+            const st = fs.statSync(item.fullPath);
+            if (!st.isFile() || st.size <= 44) continue;
+            if (/\.(?:wav|pcm)$/i.test(item.fullPath)) {
+              const headerSlice = Buffer.alloc(Math.min(256, st.size));
+              const fd = fs.openSync(item.fullPath, 'r');
+              try {
+                fs.readSync(fd, headerSlice, 0, headerSlice.length, 0);
+              } finally {
+                fs.closeSync(fd);
+              }
+              const meta = parseWavMetadata(headerSlice);
+              const byteRate =
+                meta.isWav && meta.sampleRate > 0 && meta.channels > 0 && meta.bitsPerSample > 0
+                  ? meta.sampleRate * meta.channels * (meta.bitsPerSample / 8)
+                  : 48000;
+              estTotalSeconds += Math.max(0, st.size - 44) / Math.max(8000, byteRate);
+            } else {
+              estTotalSeconds += st.size / 6000;
+            }
+          } catch {
+            // Ignore stat failures
+          }
+        }
+      }
+      const htmlOverheadEstimateBytes = 1350 * 1024;
+      const availableAudioBase64Bytes = Math.max(
+        1536 * 1024,
+        targetArtifactHtmlBytes - htmlOverheadEstimateBytes - inlineImageBase64Bytes
+      );
+      const availableRawAudioBytes = Math.floor((availableAudioBase64Bytes * 3) / 4);
+      if (estTotalSeconds > 0) {
+        if (estTotalSeconds * 6000 > availableRawAudioBytes) {
+          audioBitrateKbps = estTotalSeconds * 4000 <= availableRawAudioBytes ? 32 : 24;
         }
       }
     }
@@ -2258,9 +2472,6 @@ ${A2UI_STUDIO_JS}
         try {
           const st = fs.statSync(item.fullPath);
           if (!st.isFile() || st.size <= 0 || st.size > 128 * 1024 * 1024) continue;
-          if (st.size > maxArtifactAudioBytes || cumulativeAudioBytes + st.size > maxArtifactAudioBytes) {
-            continue;
-          }
           let buf: Buffer = fs.readFileSync(item.fullPath);
           if (buf.length <= 0 || buf.length > 128 * 1024 * 1024) continue;
           let det = detectMediaMimeAndExtension(buf, undefined, 'audio');
@@ -2272,14 +2483,30 @@ ${A2UI_STUDIO_JS}
             buf = wrapPcm16InWavHeader(buf, 24000);
             det = { mimeType: 'audio/wav', ext: '.wav' };
           }
+          let outMime = det.mimeType;
+          let outB64 = '';
+          let effectiveByteLen = buf.length;
           if (
-            buf.length <= 128 * 1024 * 1024 &&
-            cumulativeAudioBytes + buf.length <= maxArtifactAudioBytes
+            shouldCompactArtifactMedia &&
+            (det.mimeType === 'audio/wav' || det.mimeType === 'audio/l16')
           ) {
+            const compacted = compactArtifactWavToMp3(item.fullPath, st, buf, audioBitrateKbps);
+            if (compacted) {
+              outMime = compacted.mimeType;
+              outB64 = compacted.dataBase64;
+              effectiveByteLen = compacted.byteLength;
+            }
+          }
+          if (
+            effectiveByteLen <= maxArtifactAudioBytes &&
+            cumulativeAudioBytes + effectiveByteLen <= maxArtifactAudioBytes
+          ) {
+            if (!outB64) {
+              outB64 = buf.toString('base64');
+            }
             artifactMediaUrisByRun[rKey] = artifactMediaUrisByRun[rKey] || {};
-            artifactMediaUrisByRun[rKey][item.relUrl] =
-              `data:${det.mimeType};base64,${buf.toString('base64')}`;
-            cumulativeAudioBytes += buf.length;
+            artifactMediaUrisByRun[rKey][item.relUrl] = `data:${outMime};base64,${outB64}`;
+            cumulativeAudioBytes += effectiveByteLen;
           }
         } catch {
           // Keep unresolved fallback

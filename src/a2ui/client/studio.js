@@ -1345,7 +1345,7 @@
       /(?:^|\.)(?:gov|gov\.[a-z]{2}|gob\.[a-z]{2}|gouv\.[a-z]{2}|gv\.[a-z]{2}|go\.[a-z]{2}|mil|mil\.[a-z]{2}|int)$/i.test(
         hostname
       ) ||
-      /(?:^|\.)(?:europa\.eu|canada\.ca|usa\.gov|bund\.de|bundesregierung\.de|govdata\.de|admin\.ch|opendata\.swiss|rijksoverheid\.nl|overheid\.nl|gouvernement\.fr|regeringen\.se|riksdagen\.se|regeringen\.dk|regjeringen\.no|stortinget\.no|geonorge\.no|data\.norge\.no|who\.int|un\.org|oecd\.org|worldbank\.org)$/i.test(
+      /(?:^|\.)(?:europa\.eu|canada\.ca|usa\.gov|bund\.de|bundesregierung\.de|govdata\.de|admin\.ch|opendata\.swiss|rijksoverheid\.nl|overheid\.nl|gouvernement\.fr|service-public\.fr|regeringen\.se|riksdagen\.se|verksamt\.se|regeringen\.dk|borger\.dk|virk\.dk|regjeringen\.no|stortinget\.no|altinn\.no|norge\.no|geonorge\.no|data\.norge\.no|who\.int|un\.org|oecd\.org|worldbank\.org)$/i.test(
         hostname
       )
     ) {
@@ -3229,9 +3229,10 @@
       }
     }
     if (callName === "length") {
-      const v = String(resolveDynamic(args.value, surface, scopeData, itemIndex) ?? "");
-      if (typeof args.min === "number" && v.length < args.min) return false;
-      if (typeof args.max === "number" && v.length > args.max) return false;
+      const rawV = resolveDynamic(args.value, surface, scopeData, itemIndex);
+      const vLen = Array.isArray(rawV) ? rawV.length : String(rawV ?? "").length;
+      if (typeof args.min === "number" && vLen < args.min) return false;
+      if (typeof args.max === "number" && vLen > args.max) return false;
       return true;
     }
     if (callName === "numeric") {
