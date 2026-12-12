@@ -90,6 +90,198 @@ function hasCldrDualOrPaucalCardinals(bcp47Tag: string): boolean {
 }
 
 /**
+ * Queries ECMA-402 / Unicode CLDR (`UTS #35` `Intl.NumberFormat.prototype.formatToParts`) at runtime
+ * to resolve the target BCP-47 locale's canonical decimal sign and thousands-grouping separator
+ * (ISO 80000-1 §7.3.2) without hardcoding any language list.
+ */
+function resolveCldrNumberSeparators(bcp47Tag: string): { decimal: string; group: string } {
+  if (typeof Intl === 'undefined' || typeof Intl.NumberFormat !== 'function') {
+    return { decimal: '.', group: ',' };
+  }
+  try {
+    const parts = new Intl.NumberFormat(bcp47Tag || 'en').formatToParts(10000.5);
+    const decimal = parts.find((pt) => pt.type === 'decimal')?.value || '.';
+    const group = parts.find((pt) => pt.type === 'group')?.value || ',';
+    return { decimal, group };
+  } catch {
+    return { decimal: '.', group: ',' };
+  }
+}
+
+/**
+ * Normalizes raw JSON/API dot-decimal quantities (`4.9` -> `4,9`, `437.6` -> `437,6`, `0.00` -> `0,00`)
+ * into the target BCP-47 locale's CLDR decimal sign (`','`) per ISO 80000-1 §7.3.2 & ECMA-402 `Intl.NumberFormat`
+ * so neural TTS decoders never verbalize decimal points literally (e.g. `"punktum"` instead of `"komma"`),
+ * while preserving multi-dot dates/versions/IPs (`14.09.2026`, `1.2.3`), CLDR dot-grouped thousands (`1.000`, `25.000`),
+ * dotted 24-hour clock times (`kl. 16.30`, `7.00–16.30`), statutory section/clause designators (`§ 4.2`, `art. 5.1`),
+ * and uppercase/proper-noun standard or product version identifiers (`NLOD 2.0`, `WFS 2.0`, `Gemini 3.8`).
+ */
+function normalizeLocaleDecimalSeparators(
+  input: string,
+  bcp47Tag: string,
+  prosody: IcmProsodyLocale | null
+): string {
+  const seps = resolveCldrNumberSeparators(bcp47Tag);
+  if (seps.decimal !== ',') return input;
+
+  const sectionTokensLower = new Set<string>(
+    ['§', '§§', prosody?.section, prosody?.sections]
+      .filter((w): w is string => typeof w === 'string' && w.trim().length > 0)
+      .map((w) => w.trim().toLocaleLowerCase())
+  );
+  const approxWordLower = String(prosody?.approximately || '')
+    .trim()
+    .toLocaleLowerCase();
+  const approxAbbrevsLower = new Set<string>(
+    Object.entries(prosody?.abbreviations || {})
+      .filter(
+        ([k, v]) =>
+          Boolean(k && v) &&
+          Boolean(approxWordLower) &&
+          String(v).trim().toLocaleLowerCase() === approxWordLower
+      )
+      .map(([k]) => String(k).trim().toLocaleLowerCase())
+  );
+  const clockWordsLower = new Set<string>();
+  for (const [k, v] of Object.entries(prosody?.abbreviations || {})) {
+    if (/^(?:kl|hr|h)\.?$/i.test(String(k || '').trim()) && v) {
+      clockWordsLower.add(String(k).trim().toLocaleLowerCase());
+      clockWordsLower.add(String(v).trim().toLocaleLowerCase());
+    }
+  }
+  const localizedUnitLeadsLower = new Set<string>(
+    [
+      prosody?.percent,
+      prosody?.degrees,
+      prosody?.degreesCelsius,
+      prosody?.degreesFahrenheit,
+      prosody?.decibels,
+      prosody?.squareMeters,
+      prosody?.cubicMeters,
+      prosody?.squareKilometers,
+      prosody?.kilograms,
+      prosody?.centimeters,
+      prosody?.millimeters,
+      prosody?.meter,
+      prosody?.meters,
+      prosody?.micrometers,
+      prosody?.gramsPerCm3,
+      prosody?.kgPerM3,
+      prosody?.kmPerS,
+      prosody?.mPerS2,
+      prosody?.mPerS,
+      prosody?.wattsPerM2,
+      prosody?.kwPerKg,
+      prosody?.dollarSingular,
+      prosody?.dollarPlural,
+      ...Object.values(prosody?.magnitudes || {}),
+    ]
+      .filter((w): w is string => typeof w === 'string' && w.trim().length > 0)
+      .map((w) => w.trim().split(/\s+/)[0].toLocaleLowerCase())
+  );
+  for (const [abbrKey, abbrVal] of Object.entries(prosody?.abbreviations || {})) {
+    const firstWord = String(abbrVal || '')
+      .trim()
+      .split(/\s+/)[0]
+      ?.toLocaleLowerCase();
+    if (abbrKey && firstWord && localizedUnitLeadsLower.has(firstWord)) {
+      localizedUnitLeadsLower.add(String(abbrKey).trim().toLocaleLowerCase());
+    }
+  }
+
+  return input.replace(
+    /(?<![\p{L}\p{N}.,:/_§@$])(0|[1-9]\d*)\.(\d+)(?![\p{L}\p{N}_@-]|\.\d)/gu,
+    (match, intPart: string, fracPart: string, offset: number, fullStr: string) => {
+      const str = String(fullStr);
+      const numOff = Number(offset);
+
+      // 1. Preserve CLDR dot-grouped thousands (`1.000`, `25.000` when `group === '.'`, or `X.000` integer triads)
+      if (
+        intPart !== '0' &&
+        intPart.length <= 3 &&
+        fracPart.length === 3 &&
+        (seps.group === '.' || fracPart === '000')
+      ) {
+        return match;
+      }
+
+      // 2. Reject range/code hyphens (`19.–30.07`, `A-4.1`) while allowing unary sign (`-2.5`, `(-0.5)`)
+      if (numOff > 0 && /[-–—−+]/.test(str[numOff - 1])) {
+        if (numOff - 1 > 0 && !/[\s([{"«“'=<>≤≥±≈:]/.test(str[numOff - 2])) {
+          return match;
+        }
+      }
+
+      const beforeTrim = str.slice(0, numOff).replace(/[ \t]+$/, '');
+      const afterSlice = str.slice(numOff + match.length);
+
+      // 3. Preserve dotted 24-hour clock times (`kl. 16.30`, `klokken 16.30`, `7.00–16.30`, `7.00 til 16.30`)
+      const intNum = Number(intPart);
+      const fracNum = Number(fracPart);
+      if (fracPart.length === 2 && intNum >= 0 && intNum <= 23 && fracNum <= 59) {
+        const prevClockMatch = beforeTrim.match(/([\p{L}.]+)$/u);
+        if (prevClockMatch && clockWordsLower.has(prevClockMatch[1].toLocaleLowerCase())) {
+          return match;
+        }
+        const pairedClockAfter =
+          /^(?:[ \t]*[–—-][ \t]*|[ \t]+\p{Ll}{1,5}[ \t]+)(?:[01]?\d|2[0-3])\.(?:00|15|30|45)\b/iu.test(
+            afterSlice
+          );
+        const pairedClockBefore =
+          /\b(?:[01]?\d|2[0-3])\.(?:00|15|30|45)(?:[ \t]*[–—-]|[ \t]+\p{Ll}{1,5})$/iu.test(
+            beforeTrim
+          );
+        if (intNum >= 1 && (pairedClockAfter || pairedClockBefore)) {
+          return match;
+        }
+      }
+
+      // Check whether the number is immediately followed by `%`, `°`, or an SI / localized unit
+      const hasTrailingQuantityUnit =
+        /^[ \t]*(?:%|°[CF]?|dB(?:\(A\))?(?![A-Za-z0-9])|k?m(?:²|³|\^[23])(?![A-Za-z0-9])|(?:km|kg|mg|cm|mm|µm|μm|m|g|ms|s|Hz|kHz|MHz|GHz|kW|MW|GW|W|kWh|MWh|Wh|ppm|ppb|Bq)(?=[.,;:!?)/\s\]]|$))/u.test(
+          afterSlice
+        ) ||
+        (() => {
+          const nextTok = afterSlice.match(/^[ \t]+([\p{L}.]+)(?=[.,;:!?)/\s\]]|$)/u);
+          return Boolean(nextTok && localizedUnitLeadsLower.has(nextTok[1].toLocaleLowerCase()));
+        })();
+
+      // 4. Check preceding word for section designators, structural abbreviations, uppercase acronyms, or proper-noun versions
+      const prevWordMatch = beforeTrim.match(/([\p{L}\p{N}.§_-]+)$/u);
+      if (prevWordMatch) {
+        const prevWord = prevWordMatch[1];
+        const prevLower = prevWord.toLocaleLowerCase();
+        if (prevWord.includes('§') || sectionTokensLower.has(prevLower)) {
+          return match;
+        }
+        if (prevWord.endsWith('.')) {
+          const dotCount = (prevWord.match(/\./g) || []).length;
+          if (dotCount < 2 && !approxAbbrevsLower.has(prevLower)) {
+            return match;
+          }
+        } else if (!hasTrailingQuantityUnit) {
+          if (/^(?=.*\p{Lu})[\p{Lu}\p{N}_-]{2,}$/u.test(prevWord)) {
+            return match;
+          }
+          if (/^\p{Lu}[\p{Ll}-]+$/u.test(prevWord)) {
+            const prevWordStart = beforeTrim.length - prevWord.length;
+            const beforePrevWord = beforeTrim.slice(0, prevWordStart);
+            const prevWordAtSentenceStart =
+              /^\s*$/u.test(beforePrevWord) ||
+              /(?:[.!?]["'”’)\]]*\s+|\n\s*|:\s+)$/u.test(beforePrevWord);
+            if (!prevWordAtSentenceStart) {
+              return match;
+            }
+          }
+        }
+      }
+
+      return `${intPart},${fracPart}`;
+    }
+  );
+}
+
+/**
  * Domain-neutral multilingual prosody & Markdown normalizer for Stage 4 neural TTS (`gemini-3.8-flash-tts`).
  * Preserves `\n\n` paragraph breaks while converting Markdown lead-ins (`**Heading:**` -> `Heading.`) and stripping
  * URLs/footnotes across all 130+ supported TTS languages. Applies symbol/unit/section verbalization using either the
@@ -165,6 +357,7 @@ export function prepareTextForStudioTts(
     );
 
   if (!prosody) {
+    s = normalizeLocaleDecimalSeparators(s, targetTag, null);
     s = separateAcronymHyphenCompounds(s);
     return s
       .replace(/[ \t]{2,}/g, ' ')
@@ -455,6 +648,10 @@ export function prepareTextForStudioTts(
       }
     )
     .replace(/(?<![:\p{L}\p{N}-])\b0([1-9]:[0-5]\d)\b(?![:\p{L}\p{N}-])/gu, '$1');
+
+  // Normalize raw JSON/API dot-decimal quantities (`4.9` -> `4,9`, `437.6` -> `437,6`) to CLDR comma decimals
+  // for comma-decimal BCP-47 locales before `%`, abbreviation, and unit verbalization (ISO 80000-1 §7.3.2).
+  s = normalizeLocaleDecimalSeparators(s, targetTag, p);
 
   // Expand percentages, inequalities, and temperatures
   s = s

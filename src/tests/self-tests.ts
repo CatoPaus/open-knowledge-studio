@@ -14646,6 +14646,112 @@ export async function runIcmSelfTests(): Promise<{ passed: number }> {
         fs.rmSync(tmpP9wRoot, { recursive: true, force: true });
       }
     }
+
+    // Phase P9.x — ISO 80000-1 §7.3.2 & ECMA-402 `Intl.NumberFormat` locale-aware decimal sign normalization
+    // across `prepareTextForStudioTts` (server Stage 4) and `normalizeTextForTts` (client Web Speech fallback)
+    {
+      const p9xHooks: Record<string, any> = {};
+      new Function('window', A2UI_STUDIO_JS)({ __ICM_TEST_HOOKS__: p9xHooks });
+
+      const p9xNbLocale = mergeIcmLocalePack({
+        ...NB_NO_TEST_LOCALE,
+        prosody: {
+          ...NB_NO_TEST_LOCALE.prosody,
+          approximately: 'cirka',
+          abbreviations: {
+            ...NB_NO_TEST_LOCALE.prosody!.abbreviations,
+            'ca.': 'cirka',
+            'moh.': 'meter over havet',
+            'art.': 'artikkel',
+          },
+        },
+      });
+      const rawNbText =
+        'Snitt på 13.3 og 44.9 % svar (83.3 %), trivsel med 4.9 av 5 og miljø (4.0) på 437.6 m² (5.5 m² mot 5.7). Høydemodell 0.00 m ved 34.99 moh., f.eks. 4.1 og ca. 5.5 ved -2.5 °C. Planlagt 14.09.2026 og 19.–30.07.2027 kl. 16.30 (7.00–16.30), lisens NLOD 2.0, OGC WFS 2.0, OKF v0.3, A2UI v1.0, modell Gemini 3.8, § 4.2, art. 5.1 og 1.000 ppm.';
+      const srvNb = prepareTextForStudioTts(rawNbText, p9xNbLocale);
+      const cliNb = String(p9xHooks.normalizeTextForTts(rawNbText, p9xNbLocale));
+
+      const p9xDeLocale = mergeIcmLocalePack({
+        bcp47: 'de-DE',
+        languageName: 'German',
+        prosody: {
+          to: 'bis',
+          section: 'Paragraph',
+          sections: 'Paragraphen',
+          percent: 'Prozent',
+          degreesCelsius: 'Grad Celsius',
+          squareMeters: 'Quadratmeter',
+          abbreviations: {
+            'z.B.': 'zum Beispiel',
+          },
+        },
+      });
+      const srvDe = prepareTextForStudioTts(
+        'Mindestens 1.000 Euro für 25.000 Haushalte bei Temperatur 20.5 °C, Fläche 437.6 m², Quote 83.3 % und Wert von 4.9 gemäß Kapitel 4.2 (z.B. 3.5).',
+        p9xDeLocale
+      );
+
+      const p9xFrLocale = mergeIcmLocalePack({
+        bcp47: 'fr-FR',
+        languageName: 'French',
+        prosody: {
+          section: 'article',
+          sections: 'articles',
+          percent: 'pour cent',
+        },
+      });
+      const srvFr = prepareTextForStudioTts(
+        "Un taux de 83.3 % avec une note de 4.9 sur 5 selon l'article 4.2.",
+        p9xFrLocale
+      );
+
+      const srvEn = prepareTextForStudioTts(
+        'An area of 437.6 m² with a score of 4.9 out of 5 and 83.3 % response rate.',
+        'en-US'
+      );
+
+      assert(
+        srvNb.includes('13,3') &&
+          srvNb.includes('44,9 prosent') &&
+          srvNb.includes('83,3 prosent') &&
+          srvNb.includes('4,9 av 5') &&
+          srvNb.includes('(4,0)') &&
+          srvNb.includes('437,6 kvadratmeter') &&
+          srvNb.includes('5,5 kvadratmeter mot 5,7).') &&
+          srvNb.includes('0,00 meter ved 34,99 meter over havet') &&
+          srvNb.includes('for eksempel 4,1 og cirka 5,5 ved -2,5 grader') &&
+          srvNb.includes('14.09.2026') &&
+          srvNb.includes('30.07.2027') &&
+          srvNb.includes('klokken 16.30') &&
+          srvNb.includes('7.00 til 16.30') &&
+          srvNb.includes('NLOD 2.0') &&
+          srvNb.includes('WFS 2.0') &&
+          srvNb.includes('OKF v0.3') &&
+          srvNb.includes('A2UI v1.0') &&
+          srvNb.includes('Gemini 3.8') &&
+          srvNb.includes('paragraf 4.2') &&
+          srvNb.includes('artikkel 5.1') &&
+          srvNb.includes('1.000 ppm') &&
+          cliNb.includes('4,9 av 5') &&
+          cliNb.includes('437,6') &&
+          cliNb.includes('NLOD 2.0') &&
+          cliNb.includes('14.09.2026') &&
+          srvDe.includes('1.000 Euro für 25.000 Haushalte') &&
+          srvDe.includes('Temperatur 20,5 Grad Celsius') &&
+          srvDe.includes('Fläche 437,6 Quadratmeter') &&
+          srvDe.includes('Quote 83,3 Prozent') &&
+          srvDe.includes('Wert von 4,9') &&
+          srvDe.includes('Kapitel 4.2') &&
+          srvDe.includes('(zum Beispiel 3,5)') &&
+          srvFr.includes('83,3 pour cent') &&
+          srvFr.includes('4,9 sur 5') &&
+          srvFr.includes("l'article 4.2") &&
+          srvEn.includes('437.6 square meters') &&
+          srvEn.includes('4.9 out of 5') &&
+          srvEn.includes('83.3 percent'),
+        `P9.x normalizes raw JSON/API dot-decimal quantities to comma-decimals in CLDR comma-decimal locales via Intl.NumberFormat while preserving multi-dot dates, dotted 24h times, CLDR dot-grouped thousands, section designators, and standard/version identifiers (nb=${JSON.stringify(srvNb)}, de=${JSON.stringify(srvDe)}, fr=${JSON.stringify(srvFr)}, en=${JSON.stringify(srvEn)})`
+      );
+    }
   }
 
   console.log(`[ICM Self-Test] ✅ All ${assertions} assertions passed (0 tokens, including tsc --noEmit).`);

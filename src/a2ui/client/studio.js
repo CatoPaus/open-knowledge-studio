@@ -720,6 +720,104 @@
         .replace(/°/g, " " + p.degrees + " ");
     }
 
+    // Normalize raw JSON/API dot-decimal quantities (`4.9` -> `4,9`, `437.6` -> `437,6`) for CLDR comma-decimal locales (ISO 80000-1 §7.3.2)
+    if (typeof Intl !== "undefined" && typeof Intl.NumberFormat === "function") {
+      let decSep = ".";
+      let grpSep = ",";
+      try {
+        const nfParts = new Intl.NumberFormat(targetTag || "en").formatToParts(10000.5);
+        for (let pi = 0; pi < nfParts.length; pi++) {
+          if (nfParts[pi].type === "decimal") decSep = nfParts[pi].value || ".";
+          if (nfParts[pi].type === "group") grpSep = nfParts[pi].value || ",";
+        }
+      } catch (_e) {}
+      if (decSep === ",") {
+        const secSet = { "§": true, "§§": true };
+        if (p && p.section) secSet[String(p.section).trim().toLowerCase()] = true;
+        if (p && p.sections) secSet[String(p.sections).trim().toLowerCase()] = true;
+        const approxLower = p && p.approximately ? String(p.approximately).trim().toLowerCase() : "";
+        const approxAbbrs = {};
+        const clockWords = {};
+        const unitLeads = {};
+        if (p) {
+          const unitFields = [
+            p.percent, p.degrees, p.degreesCelsius, p.degreesFahrenheit, p.decibels,
+            p.squareMeters, p.cubicMeters, p.squareKilometers, p.kilograms,
+            p.centimeters, p.millimeters, p.meter, p.meters, p.micrometers,
+            p.gramsPerCm3, p.kgPerM3, p.kmPerS, p.mPerS2, p.mPerS,
+            p.wattsPerM2, p.kwPerKg, p.dollarSingular, p.dollarPlural
+          ];
+          for (let ui = 0; ui < unitFields.length; ui++) {
+            const uw = String(unitFields[ui] || "").trim().split(/\s+/)[0];
+            if (uw) unitLeads[uw.toLowerCase()] = true;
+          }
+          const abbrMap = p.abbreviations || {};
+          const abbrKeys = Object.keys(abbrMap);
+          for (let ai = 0; ai < abbrKeys.length; ai++) {
+            const ak = String(abbrKeys[ai] || "").trim();
+            const av = String(abbrMap[abbrKeys[ai]] || "").trim();
+            if (!ak || !av) continue;
+            if (approxLower && av.toLowerCase() === approxLower) approxAbbrs[ak.toLowerCase()] = true;
+            if (/^(?:kl|hr|h)\.?$/i.test(ak)) {
+              clockWords[ak.toLowerCase()] = true;
+              clockWords[av.toLowerCase()] = true;
+            }
+            const avFirst = av.split(/\s+/)[0];
+            if (avFirst && unitLeads[avFirst.toLowerCase()]) unitLeads[ak.toLowerCase()] = true;
+          }
+        }
+        s = s.replace(
+          /(?<![\p{L}\p{N}.,:/_§@$])(0|[1-9]\d*)\.(\d+)(?![\p{L}\p{N}_@-]|\.\d)/gu,
+          function (match, intPart, fracPart, offset, fullStr) {
+            const str = String(fullStr);
+            const numOff = Number(offset);
+            if (intPart !== "0" && intPart.length <= 3 && fracPart.length === 3 && (grpSep === "." || fracPart === "000")) {
+              return match;
+            }
+            if (numOff > 0 && /[-–—−+]/.test(str[numOff - 1])) {
+              if (numOff - 1 > 0 && !/[\s([{"«“'=<>≤≥±≈:]/.test(str[numOff - 2])) return match;
+            }
+            const beforeTrim = str.slice(0, numOff).replace(/[ \t]+$/, "");
+            const afterSlice = str.slice(numOff + match.length);
+            const intNum = Number(intPart);
+            const fracNum = Number(fracPart);
+            if (fracPart.length === 2 && intNum >= 0 && intNum <= 23 && fracNum <= 59) {
+              const prevClock = beforeTrim.match(/([\p{L}.]+)$/u);
+              if (prevClock && clockWords[prevClock[1].toLowerCase()]) return match;
+              const pairedAfter = /^(?:[ \t]*[–—-][ \t]*|[ \t]+\p{Ll}{1,5}[ \t]+)(?:[01]?\d|2[0-3])\.(?:00|15|30|45)\b/iu.test(afterSlice);
+              const pairedBefore = /\b(?:[01]?\d|2[0-3])\.(?:00|15|30|45)(?:[ \t]*[–—-]|[ \t]+\p{Ll}{1,5})$/iu.test(beforeTrim);
+              if (intNum >= 1 && (pairedAfter || pairedBefore)) return match;
+            }
+            const hasUnit =
+              /^[ \t]*(?:%|°[CF]?|dB(?:\(A\))?(?![A-Za-z0-9])|k?m(?:²|³|\^[23])(?![A-Za-z0-9])|(?:km|kg|mg|cm|mm|µm|μm|m|g|ms|s|Hz|kHz|MHz|GHz|kW|MW|GW|W|kWh|MWh|Wh|ppm|ppb|Bq)(?=[.,;:!?)/\s\]]|$))/u.test(afterSlice) ||
+              (function () {
+                const nt = afterSlice.match(/^[ \t]+([\p{L}.]+)(?=[.,;:!?)/\s\]]|$)/u);
+                return Boolean(nt && unitLeads[nt[1].toLowerCase()]);
+              })();
+            const prevMatch = beforeTrim.match(/([\p{L}\p{N}.§_-]+)$/u);
+            if (prevMatch) {
+              const pw = prevMatch[1];
+              const pl = pw.toLowerCase();
+              if (pw.indexOf("§") !== -1 || secSet[pl]) return match;
+              if (pw.slice(-1) === ".") {
+                const dots = (pw.match(/\./g) || []).length;
+                if (dots < 2 && !approxAbbrs[pl]) return match;
+              } else if (!hasUnit) {
+                if (/^(?=.*\p{Lu})[\p{Lu}\p{N}_-]{2,}$/u.test(pw)) return match;
+                if (/^\p{Lu}[\p{Ll}-]+$/u.test(pw)) {
+                  const pwStart = beforeTrim.length - pw.length;
+                  const beforePw = beforeTrim.slice(0, pwStart);
+                  const atStart = /^\s*$/u.test(beforePw) || /(?:[.!?]["'”’)\]]*\s+|\n\s*|:\s+)$/u.test(beforePw);
+                  if (!atStart) return match;
+                }
+              }
+            }
+            return intPart + "," + fracPart;
+          }
+        );
+      }
+    }
+
     // Normalize subscript/superscript digits in identifiers (e.g. NPV₈ -> NPV 8, CO₂ -> CO2)
     const subDigits = { "₀": "0", "₁": "1", "₂": "2", "₃": "3", "₄": "4", "₅": "5", "₆": "6", "₇": "7", "₈": "8", "₉": "9", "ₓ": "x" };
     const supDigits = { "⁰": "0", "¹": "1", "²": "2", "³": "3", "⁴": "4", "⁵": "5", "⁶": "6", "⁷": "7", "⁸": "8", "⁹": "9", "⁺": "+", "⁻": "-" };
