@@ -7521,10 +7521,7 @@
 
       function bindCopyBtn(btn, getText, defaultLabel) {
         btn.addEventListener("click", function () {
-          const txt = getText();
-          if (typeof navigator !== "undefined" && navigator.clipboard && navigator.clipboard.writeText) {
-            navigator.clipboard.writeText(txt).catch(function () {});
-          }
+          copyTextToStudioClipboard(getText());
           btn.textContent = tClient(surface, "copiedFeedback");
           setTimeout(function () {
             btn.textContent = defaultLabel;
@@ -9890,14 +9887,42 @@
     }
   }
 
+  function copyTextToStudioClipboard(txt) {
+    const value = String(txt || "");
+    if (!value) return;
+    const fallbackExecCopy = function () {
+      if (typeof document === "undefined" || !document.body || !document.createElement) return;
+      try {
+        const ta = document.createElement("textarea");
+        ta.value = value;
+        ta.setAttribute("readonly", "readonly");
+        ta.style.position = "fixed";
+        ta.style.top = "-9999px";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.focus();
+        ta.select();
+        if (document.execCommand) document.execCommand("copy");
+        document.body.removeChild(ta);
+      } catch (_e) {}
+    };
+    if (typeof navigator !== "undefined" && navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(value).catch(fallbackExecCopy);
+    } else {
+      fallbackExecCopy();
+    }
+  }
+
   if (pdfCopyBtn) {
-    bindCopyBtn(
-      pdfCopyBtn,
-      function () {
-        return activePdfUrl;
-      },
-      DEFAULT_CLIENT_UI.copyUrlBtn
-    );
+    pdfCopyBtn.addEventListener("click", function () {
+      const surf = surfaces[activeSurfaceId] || null;
+      const restoreLabel = tClient(surf, "copyUrlBtn");
+      copyTextToStudioClipboard(activePdfUrl);
+      pdfCopyBtn.textContent = tClient(surf, "copiedFeedback");
+      setTimeout(function () {
+        pdfCopyBtn.textContent = restoreLabel;
+      }, 1800);
+    });
   }
   if (pdfCloseBtn && pdfModal) {
     pdfCloseBtn.addEventListener("click", function () {

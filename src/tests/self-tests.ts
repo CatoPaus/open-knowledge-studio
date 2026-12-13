@@ -15953,6 +15953,141 @@ export async function runIcmSelfTests(): Promise<{ passed: number }> {
             fs.rmSync(tmpP9ahWs, { recursive: true, force: true });
           }
 
+          // Execute the generated inline A2UI payload + studio.js inside a sandboxed Node VM DOM harness
+          // to guarantee zero runtime ReferenceError/TypeError during initial mount and PDF modal clicks
+          const vmMod = await import('node:vm');
+          const inlineScripts = Array.from(
+            p9ahHtml.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi),
+            (m) => m[1]
+          );
+          let mountedRootChildren = 0;
+          let pdfModalTextAfterClick = '';
+          let verifyPdfButtonsRendered = 0;
+          let execCopiedCount = 0;
+          {
+            const createdVerifyBtns: Array<{ click: () => void }> = [];
+            const makeMockEl = (tag: string): any => {
+              const listeners: Record<string, Array<(ev: any) => void>> = {};
+              const el: any = {
+                tagName: String(tag || 'DIV').toUpperCase(),
+                className: '',
+                id: '',
+                style: {},
+                dataset: {},
+                children: [] as any[],
+                textContent: '',
+                innerHTML: '',
+                value: '',
+                hidden: false,
+                classList: {
+                  add() {},
+                  remove() {},
+                  toggle() {},
+                  contains() {
+                    return false;
+                  },
+                },
+                setAttribute(k: string, v: string) {
+                  this[k] = v;
+                },
+                getAttribute(k: string) {
+                  return this[k] ?? null;
+                },
+                appendChild(c: any) {
+                  this.children.push(c);
+                  if (c && typeof c.className === 'string' && c.className.includes('okf-verify-pdf-btn')) {
+                    createdVerifyBtns.push(c);
+                  }
+                  return c;
+                },
+                removeChild() {},
+                replaceChildren(...cs: any[]) {
+                  this.children = cs;
+                },
+                addEventListener(type: string, fn: (ev: any) => void) {
+                  listeners[type] = listeners[type] || [];
+                  listeners[type].push(fn);
+                },
+                click() {
+                  for (const fn of listeners.click || []) {
+                    fn({ preventDefault() {}, stopPropagation() {}, target: el });
+                  }
+                },
+                focus() {},
+                select() {},
+                querySelectorAll() {
+                  return [];
+                },
+                querySelector() {
+                  return null;
+                },
+              };
+              return el;
+            };
+            const mockElsById: Record<string, any> = {
+              'a2ui-surface-root': makeMockEl('main'),
+              'a2ui-inspector-modal': makeMockEl('div'),
+              'a2ui-open-inspector': makeMockEl('button'),
+              'a2ui-close-inspector': makeMockEl('button'),
+              'a2ui-export-json': makeMockEl('button'),
+              'a2ui-theme-toggle': makeMockEl('button'),
+              'a2ui-pdf-reader-modal': makeMockEl('div'),
+              'a2ui-pdf-reader-title': makeMockEl('strong'),
+              'a2ui-pdf-reader-url': makeMockEl('div'),
+              'a2ui-pdf-sandbox-banner': makeMockEl('div'),
+              'a2ui-pdf-meta-bar': makeMockEl('div'),
+              'a2ui-pdf-claims-box': makeMockEl('div'),
+              'a2ui-pdf-search-bar': makeMockEl('div'),
+              'a2ui-close-pdf-reader': makeMockEl('button'),
+              'a2ui-pdf-copy-url': makeMockEl('button'),
+              'a2ui-pdf-open-native': makeMockEl('a'),
+              'a2ui-pdf-search-input': makeMockEl('input'),
+              'a2ui-pdf-match-count': makeMockEl('span'),
+              'a2ui-pdf-next-match': makeMockEl('button'),
+              'a2ui-pdf-text-pane': makeMockEl('div'),
+            };
+            mockElsById['a2ui-pdf-reader-modal'].hidden = true;
+            const mockWin: any = {
+              self: {},
+              top: {}, // simulate Antigravity sandboxed iframe (`self !== top`)
+              navigator: { language: 'nb-NO', pdfViewerEnabled: false },
+              localStorage: { getItem: () => null, setItem: () => {} },
+              matchMedia: () => ({ matches: false, addEventListener() {} }),
+              scrollTo() {},
+              setTimeout: () => 0,
+              clearTimeout: () => {},
+              console,
+            };
+            mockWin.document = {
+              documentElement: makeMockEl('html'),
+              body: makeMockEl('body'),
+              createElement: makeMockEl,
+              createElementNS: (_ns: string, t: string) => makeMockEl(t),
+              createTextNode: (t: string) => ({ nodeType: 3, textContent: t }),
+              getElementById: (id: string) => mockElsById[id] || null,
+              querySelectorAll: () => [],
+              querySelector: () => null,
+              addEventListener() {},
+              execCommand: (cmd: string) => {
+                if (cmd === 'copy') execCopiedCount++;
+                return true;
+              },
+            };
+            mockWin.window = mockWin;
+            mockWin.globalThis = mockWin;
+            const vmCtx = vmMod.createContext(mockWin);
+            for (const sc of inlineScripts) {
+              vmMod.runInContext(sc, vmCtx);
+            }
+            mountedRootChildren = mockElsById['a2ui-surface-root'].children.length;
+            verifyPdfButtonsRendered = createdVerifyBtns.length;
+            if (createdVerifyBtns.length > 0) {
+              createdVerifyBtns[0].click();
+              pdfModalTextAfterClick = String(mockElsById['a2ui-pdf-text-pane'].textContent || '');
+              mockElsById['a2ui-pdf-copy-url'].click();
+            }
+          }
+
           const p9ahEn = prepareTextForStudioTts(
             'Under Article 99(4)(da), Article 25(2) and (4), Article 50(2), Article 6(5), and non-GPAI systems.',
             DEFAULT_ICM_LOCALE,
@@ -15979,6 +16114,10 @@ export async function runIcmSelfTests(): Promise<{ passed: number }> {
               p9ahHtml.includes('id="a2ui-pdf-reader-modal"') &&
               p9ahHtml.includes('pdfPreviewsByUrl') &&
               p9ahHtml.includes('Prosjekt Bryggen: Årsplan Askøy') &&
+              mountedRootChildren > 0 &&
+              verifyPdfButtonsRendered >= 1 &&
+              pdfModalTextAfterClick.includes('Prosjekt Bryggen: Årsplan Askøy') &&
+              execCopiedCount === 1 &&
               p9ahEn.includes('Article 99 4 D A') &&
               !p9ahEn.includes('D-A') &&
               p9ahEn.includes('Article 25 2 and 4') &&
@@ -15988,7 +16127,7 @@ export async function runIcmSelfTests(): Promise<{ passed: number }> {
               p9ahNo.includes('29 ansatte') &&
               !p9ahNo.includes('29 til 29') &&
               p9ahNo.includes('19. til 30. juli'),
-            `P9.ah extracts zero-dep PDF text without BDC/Type0 corruption, embeds Studio PDF Reader modal, and polishes 29–29 / (da) / 25(2) and (4) / 50(2) / non-GPAI prosody (pdf=${JSON.stringify(pdfPrev.text)}, en=${JSON.stringify(p9ahEn)}, no=${JSON.stringify(p9ahNo)})`
+            `P9.ah/ai extracts zero-dep PDF text without BDC/Type0 corruption, boots Studio DOM surface in VM cleanly, opens PDF Reader modal & copies URL via fallback, and polishes prosody (mounted=${mountedRootChildren}, verifyBtns=${verifyPdfButtonsRendered}, copied=${execCopiedCount}, modalText=${JSON.stringify(pdfModalTextAfterClick.slice(0, 80))})`
           );
         }
       }
