@@ -25,7 +25,7 @@ import {
   saveWorkspaceLocale,
   supportsMidConversationSystemInput,
 } from '../interactions/index.js';
-import { type CurateOkfSourcesOptions, type OKFActorEvent, type OKFDocument, type OKFFrontmatter, type OKFSource, type OkfAdjudicationItem, RESERVED_OKF_FILENAMES, type TrustTier, appendBundleLog, applyIntermissionAdjudications, cleanGroundingLinks, curateOkfSources, extractIntermissionAdjudications, getOkfTrustTier, isOkfConceptDocument, isOkfStale, mergeStage1PublicGapAddendum, normalizeIsoTimestamp, normalizeOkfActor, normalizeVerified, parseOkfDocument, parseOkfTimestampMs, regenerateBundleIndexes, sanitizeDominantScriptBpeOutliers, serializeOkfDocument, syncRunToBundle } from '../okf/index.js';
+import { type CurateOkfSourcesOptions, type OKFActorEvent, type OKFDocument, type OKFFrontmatter, type OKFSource, type OkfAdjudicationItem, RESERVED_OKF_FILENAMES, type TrustTier, appendBundleLog, applyIntermissionAdjudications, cleanGroundingLinks, curateOkfSources, extractIntermissionAdjudications, getOkfTrustTier, hydrateWorkspacePdfPreviews, isOkfConceptDocument, isOkfStale, mergeStage1PublicGapAddendum, normalizeIsoTimestamp, normalizeOkfActor, normalizeVerified, parseOkfDocument, parseOkfTimestampMs, regenerateBundleIndexes, sanitizeDominantScriptBpeOutliers, serializeOkfDocument, syncRunToBundle } from '../okf/index.js';
 import { generateBundleVisualization } from '../viz/index.js';
 import { closeActiveA2uiPingPongListener, generateA2uiSurface } from '../a2ui/index.js';
 import { loadWorkspaceLayers, loadWorkspaceLayersWithDecisionRanking, printDryRunPreview, writeStageAssembledInput, writeStageThinkingTrace } from './layers.js';
@@ -798,6 +798,9 @@ export async function runStage1Flow(input: {
       const vizRes = generateBundleVisualization(bundleDir);
       console.log(`[OKF Graph Viz]: ${vizRes.outputPath}`);
     }
+    if (!process.argv.includes('--test')) {
+      await hydrateWorkspacePdfPreviews(workspacePath, input.runId);
+    }
     const a2uiRes = generateA2uiSurface(input.runId, { workspaceRoot: workspacePath });
     console.log(
       `[Stage 1 Intermission A2UI Review]: ${a2uiRes.htmlOutputPath}${a2uiRes.bundleHtmlPath ? ` (bundle mirror: ${a2uiRes.bundleHtmlPath})` : ''}`
@@ -1350,6 +1353,9 @@ export async function resolveStage1PublicGapsFlow(
     }
     if (input.artifactDir) {
       process.env.AGY_ARTIFACT_DIR = input.artifactDir;
+    }
+    if (!process.argv.includes('--test')) {
+      await hydrateWorkspacePdfPreviews(workspacePath, resolvedRunId);
     }
     const a2uiRes = generateA2uiSurface(resolvedRunId, {
       workspaceRoot: workspacePath,
@@ -2375,6 +2381,9 @@ export async function runStage2Flow(input: {
   });
 
   try {
+    if (!process.argv.includes('--test')) {
+      await hydrateWorkspacePdfPreviews(workspacePath, input.runId);
+    }
     const a2uiRes = generateA2uiSurface(input.runId, { workspaceRoot: workspacePath });
     console.log(
       `[Stage 2 A2UI Studio]: ${a2uiRes.htmlOutputPath}${a2uiRes.bundleHtmlPath ? ` (bundle mirror: ${a2uiRes.bundleHtmlPath})` : ''}`

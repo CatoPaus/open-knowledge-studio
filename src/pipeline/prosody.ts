@@ -398,13 +398,20 @@ export function prepareTextForStudioTts(
     .replace(/\*(?!\s)([^*\r\n]+?)\*/g, (_m, inner: string) => inner.trim());
 
   const separateAcronymHyphenCompounds = (input: string): string =>
-    input.replace(
-      /(?<![\p{L}\p{N}_-])(?<!(?<!-)\/)([\p{Lu}]{2,6})-([\p{Ll}]{2,})(?![\p{L}\p{N}_-]*\d)/gu,
-      (full, acro: string, word: string) =>
-        acro.slice(-1).toLocaleLowerCase() === word[0].toLocaleLowerCase()
-          ? full
-          : `${acro} ${word}`
-    );
+    input
+      .replace(
+        /(?<![\p{L}\p{N}_-])(?<!(?<!-)\/)([\p{Lu}]{2,6})-([\p{Ll}]{2,})(?![\p{L}\p{N}_-]*\d)/gu,
+        (full, acro: string, word: string) =>
+          acro.slice(-1).toLocaleLowerCase() === word[0].toLocaleLowerCase()
+            ? full
+            : `${acro} ${word}`
+      )
+      // Separate lowercase prefix + all-uppercase >=3-letter initialisms (`non-GPAI` -> `non GPAI`, `pre-GPAI` -> `pre GPAI`)
+      // so neural TTS spells out the initialism (`G-P-A-I`) instead of coining a pseudo-word (`"non-G-pass"`).
+      .replace(
+        /(?<![\p{L}\p{N}_-])(non|pre|post|sub|anti|cross|multi|inter|intra|co)-([\p{Lu}]{3,6})(?![\p{L}\p{N}_-])/gu,
+        '$1 $2'
+      );
 
   // Unwrap parenthesized 2..5 uppercase-letter jurisdiction codes before YYYY/NNNN statutory act serials
   // (`Regulation (EU) 2024/1689` -> `Regulation EU 2024, 1689`, `Decision (CFSP) 2024/28` -> `Decision CFSP 2024, 28`),
@@ -459,26 +466,27 @@ export function prepareTextForStudioTts(
       const formattedLetters =
         letters.length === 1
           ? letters.toUpperCase()
-          : Array.from(letters.toUpperCase()).join('-');
+          : Array.from(letters.toUpperCase()).join(' ');
       return `${digitLetter[1]} ${formattedLetters}`;
     }
     const lower = clean.toLowerCase();
     if (clean.length === 1 || ROMAN_SUBCLAUSE_LOWER_SET.has(lower)) {
       return clean.toUpperCase();
     }
-    return Array.from(clean.toUpperCase()).join('-');
+    return Array.from(clean.toUpperCase()).join(' ');
   };
 
   // Unwrap statutory/regulatory sub-clauses attached directly to section digits or Roman numerals
   // (`Article 51(1)(b)` -> `Article 51 1 B`, `Article 53(1)(c)–(d)` -> `Article 53 1 C to D`,
-  // `Article 50(3)–(5)` -> `Article 50 3 to 5`, `36 CFR 2.10(b)(9)` -> `36 CFR 2.10 B 9`,
-  // `Annex III(4)` -> `Annex III 4`, `Article 5(1)(ba) and (bb)` -> `Article 5 1 B-A and B-B`)
-  // using space separation rather than a comma so TTS never speaks `"brackets"`, `"comma"`, or decimal `"point"`
-  // while preserving `f(x)`, `dB(A)`, and `401(k)`.
+  // `Article 50(3)–(5)` -> `Article 50, 3 to 5`, `Article 25(2) and (4)` -> `Article 25 2 and 4`,
+  // `36 CFR 2.10(b)(9)` -> `36 CFR 2.10 B 9`, `Annex III(4)` -> `Annex III 4`,
+  // `Article 5(1)(ba) and (bb)` -> `Article 5 1 B A and B B`, `Article 99(4)(da)` -> `Article 99 4 D A`)
+  // using space separation (with a prosodic comma only on decade bases like `Article 50(2)` -> `Article 50, 2`
+  // so `"fifty"` + `"two"` never fuses into `"fifty-two"`) while preserving `f(x)`, `dB(A)`, and `401(k)`.
   const unwrapAttachedStatutorySubclauses = (input: string, rangeToWord?: string): string => {
     const joinRange = rangeToWord && rangeToWord.trim() ? ` ${rangeToWord.trim()} ` : '–';
     return input.replace(
-      /(?:(?<![\p{L}\p{N}_+])(\d+(?:[.-]\d+)*)|(?<=^|[\s([{"«“])(X{0,2}(?:IX|IV|V?I{1,3})|X{1,3}))((?:\((?:\d{1,3}|\d{1,2}[a-zA-Z]{1,2}|[a-zA-Z]{1,4})\)){1,5})(?:[ \t]*[–—-][ \t]*\((\d{1,3}|\d{1,2}[a-zA-Z]{1,2}|[a-zA-Z]{1,4})\))?(?:([ \t]+\p{Ll}{1,5}[ \t]+)\(([a-z]{1,3})\))?(?![\p{L}\p{N}_(])/gu,
+      /(?:(?<![\p{L}\p{N}_+])(\d+(?:[.-]\d+)*)|(?<=^|[\s([{"«“])(X{0,2}(?:IX|IV|V?I{1,3})|X{1,3}))((?:\((?:\d{1,3}|\d{1,2}[a-zA-Z]{1,2}|[a-zA-Z]{1,4})\)){1,5})(?:[ \t]*[–—-][ \t]*\((\d{1,3}|\d{1,2}[a-zA-Z]{1,2}|[a-zA-Z]{1,4})\))?(?:([ \t]+\p{Ll}{1,5}[ \t]+)\((\d{1,3}|[a-z]{1,3})\))?(?![\p{L}\p{N}_(])/gu,
       (
         full,
         digitBase: string | undefined,
@@ -527,7 +535,9 @@ export function prepareTextForStudioTts(
           coordJoiner && coordSub
             ? `${withRange}${coordJoiner}${formatStatutorySubclauseToken(coordSub)}`
             : withRange;
-        return `${base} ${withCoord}`;
+        const needsDecadeUnitBoundary =
+          Boolean(digitBase && /^[2-9]0$/.test(digitBase)) && /^[1-9]\b/.test(withCoord);
+        return needsDecadeUnitBoundary ? `${base}, ${withCoord}` : `${base} ${withCoord}`;
       }
     );
   };
@@ -849,10 +859,16 @@ export function prepareTextForStudioTts(
       }
     )
     // Expand dotted ordinal day ranges before month/word tokens (`19.–30. juli` -> `19. til 30. juli`, `3.–7. Oktober` -> `3. bis 7. Oktober`),
-    // letter-suffixed parcel/unit en-dash ranges (`1a–1b`, `2A–2C`), and 1..3-digit numeric ranges
-    .replace(/\b(\d{1,2}\.)\s*[–—]\s*(\d{1,2}\.)(?=\s+\p{L})/gu, (_m, a: string, b: string) => `${a} ${p.to} ${b}`)
-    .replace(/\b(\d{1,3}[A-Za-z])\s*[–—]\s*(\d{1,3}[A-Za-z])\b/g, (_m, a, b) => `${a} ${p.to} ${b}`)
-    .replace(/\b(\d{1,3})\s*[–—]\s*(\d{1,3})\b/g, (_m, a, b) => `${a} ${p.to} ${b}`)
+    // letter-suffixed parcel/unit en-dash ranges (`1a–1b`, `2A–2C`), and 1..3-digit numeric ranges (collapsing degenerate `29–29` -> `29`)
+    .replace(/\b(\d{1,2}\.)\s*[–—]\s*(\d{1,2}\.)(?=\s+\p{L})/gu, (_m, a: string, b: string) =>
+      a === b ? a : `${a} ${p.to} ${b}`
+    )
+    .replace(/\b(\d{1,3}[A-Za-z])\s*[–—]\s*(\d{1,3}[A-Za-z])\b/g, (_m, a, b) =>
+      a === b ? a : `${a} ${p.to} ${b}`
+    )
+    .replace(/\b(\d{1,3})\s*[–—]\s*(\d{1,3})\b/g, (_m, a, b) =>
+      a === b ? a : `${a} ${p.to} ${b}`
+    )
     .replace(
       /(?<![:\p{L}\p{N}.-])\b([01]\d|2[0-3]):(0[1-9]|[1-5]\d)\b(?![:\p{L}\p{N}-])/gu,
       (match, hh: string, mm: string, offset: number, fullStr: string) => {

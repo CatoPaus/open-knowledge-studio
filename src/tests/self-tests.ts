@@ -15689,8 +15689,8 @@ export async function runIcmSelfTests(): Promise<{ passed: number }> {
               statutoryEn.includes('Article 53 1 D summary') &&
               statutoryEn.includes('Article 51 1 B,') &&
               statutoryEn.includes('Article 53 1 C to D,') &&
-              statutoryEn.includes('Article 50 3 to 5,') &&
-              statutoryEn.includes('Article 5 1 B-A and B-B,') &&
+              statutoryEn.includes('Article 50, 3 to 5,') &&
+              statutoryEn.includes('Article 5 1 B A and B B,') &&
               statutoryEn.includes('Annex III 4,') &&
               statutoryEn.includes('section 2.10 B 9,') &&
               statutoryEn.includes('CELEX 02024R1689, 2026-07-27') &&
@@ -15843,6 +15843,152 @@ export async function runIcmSelfTests(): Promise<{ passed: number }> {
               cdphItem?.verdict === 'restricted' &&
               expiredItem?.verdict === 'unreachable',
             `P9.ag slices WAV tails cleanly, unwraps C(2025)/E-002819/26 & dotted ordinal ranges without comma-subclauses, paces 1/host drift checks, and classifies incomplete server AIA TLS chains as restricted without masking expired certs (en=${JSON.stringify(p9agEn)}, no=${JSON.stringify(p9agNo)}, maxHost=${p9agMaxSameHost}, gapMs=${hostGapMs}, cdph=${cdphItem?.verdict}, exp=${expiredItem?.verdict})`
+          );
+
+          // Phase P9.ah: zero-dependency ISO 32000-1 PDF verification extractor + Studio PDF Reader modal
+          // and prosody micro-polishes (29–29 -> 29, (da) -> D A, Article 25(2) and (4) -> 25 2 and 4, Article 50(2) -> 50, 2, non-GPAI -> non GPAI)
+          const zlibMod = await import('node:zlib');
+          const { extractPdfVerificationPreview, hydratePdfPreviewsCacheForSources } = await import(
+            '../okf/provenance.js'
+          );
+
+          const cmapStreamBody = [
+            '/CIDInit /ProcSet findresource begin',
+            '12 dict begin',
+            'begincmap',
+            '1 begincodespacerange',
+            '<0000> <FFFF>',
+            'endcodespacerange',
+            '2 beginbfchar',
+            '<0081> <00C5>',
+            '<00BF> <00F8>',
+            'endbfchar',
+            'endcmap',
+          ].join('\n');
+          const contentStreamRaw = [
+            '/F1 12 Tf',
+            'BT',
+            '/Span <</Lang (nb-NO) /MCID 0 >>BDC',
+            '[(Prosjekt)-250(Bryggen: )10(\x81rsplan Ask\xbfy)] TJ',
+            '0 -14 Td',
+            '(Tilstandsgrad 3 (TG3) i 1999.) Tj',
+            'EMC',
+            'ET',
+          ].join('\n');
+          const compressedContent = zlibMod.deflateSync(Buffer.from(contentStreamRaw, 'latin1'));
+          const pdfHeader = Buffer.from(
+            [
+              '%PDF-1.5',
+              '1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj',
+              '2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj',
+              '3 0 obj << /Type /Page /Parent 2 0 R /Resources << /Font << /F1 4 0 R >> >> /Contents 6 0 R >> endobj',
+              '4 0 obj << /Type /Font /Subtype /TrueType /ToUnicode 5 0 R >> endobj',
+              `5 0 obj << /Length ${cmapStreamBody.length} >>\nstream\n${cmapStreamBody}\nendstream\nendobj`,
+              `6 0 obj << /Filter /FlateDecode /Length ${compressedContent.length} >>\nstream\n`,
+            ].join('\n'),
+            'latin1'
+          );
+          const pdfFooter = Buffer.from('\nendstream\nendobj\n%%EOF\n', 'latin1');
+          const syntheticPdfBuf = Buffer.concat([pdfHeader, compressedContent, pdfFooter]);
+
+          const pdfPrev = extractPdfVerificationPreview(syntheticPdfBuf);
+
+          const tmpP9ahWs = fs.mkdtempSync(path.join(os.tmpdir(), 'oks-p9ah-pdf-'));
+          let p9ahHtml = '';
+          try {
+            const runOut1 = path.join(
+              tmpP9ahWs,
+              'runs',
+              'bryggen-test-1797200000999',
+              'stages',
+              '01_research',
+              'output'
+            );
+            fs.mkdirSync(runOut1, { recursive: true });
+            const testPdfUrl = 'https://www.kyrkja.no/globalassets/stiftelsen-bryggen.pdf';
+            fs.writeFileSync(
+              path.join(runOut1, 'research_summary.md'),
+              [
+                '---',
+                'type: Concept',
+                'title: "Bryggen PDF Reader Test"',
+                'status: draft',
+                'generated:',
+                '  by: "icm-stage1/gemini-4-neon"',
+                '  at: "2026-12-13T15:00:00Z"',
+                'sources:',
+                '  - id: stiftelsen-bryggen-presentasjon',
+                `    resource: "${testPdfUrl}"`,
+                '    title: "Stiftelsen Bryggen Presentation"',
+                '    mime_type: "application/pdf"',
+                '---',
+                '# Bryggen',
+                'Two thirds of buildings were in TG3 in 1999[^stiftelsen-bryggen-presentasjon].',
+                '',
+                '[^stiftelsen-bryggen-presentasjon]: Stiftelsen Bryggen Presentation',
+                '',
+              ].join('\n'),
+              'utf-8'
+            );
+            await hydratePdfPreviewsCacheForSources({
+              sources: [
+                {
+                  id: 'stiftelsen-bryggen-presentasjon',
+                  resource: testPdfUrl,
+                  mime_type: 'application/pdf',
+                },
+              ],
+              cacheFilePath: path.join(runOut1, 'pdf_previews.json'),
+              fetchImpl: (async () =>
+                new Response(new Uint8Array(syntheticPdfBuf), {
+                  status: 200,
+                  headers: { 'content-type': 'application/pdf' },
+                })) as typeof fetch,
+            });
+            const p9ahSurf = generateA2uiSurface('bryggen-test-1797200000999', {
+              workspaceRoot: tmpP9ahWs,
+            });
+            p9ahHtml = fs.readFileSync(p9ahSurf.htmlOutputPath, 'utf-8');
+          } finally {
+            fs.rmSync(tmpP9ahWs, { recursive: true, force: true });
+          }
+
+          const p9ahEn = prepareTextForStudioTts(
+            'Under Article 99(4)(da), Article 25(2) and (4), Article 50(2), Article 6(5), and non-GPAI systems.',
+            DEFAULT_ICM_LOCALE,
+            'en-US'
+          );
+          const p9ahNo = prepareTextForStudioTts(
+            'Barnehagen har 29–29 ansatte og stenger 19.–30. juli.',
+            {
+              prosody: {
+                ...DEFAULT_ICM_LOCALE.prosody,
+                to: 'til',
+              },
+            },
+            'nb-NO'
+          );
+
+          assert(
+            pdfPrev.pageCount === 1 &&
+              pdfPrev.sha256.length === 64 &&
+              !pdfPrev.isScannedImageOnly &&
+              pdfPrev.text.includes('Prosjekt Bryggen: Årsplan Askøy') &&
+              pdfPrev.text.includes('Tilstandsgrad 3 (TG3) i 1999.') &&
+              !pdfPrev.text.includes('nb-NO') &&
+              p9ahHtml.includes('id="a2ui-pdf-reader-modal"') &&
+              p9ahHtml.includes('pdfPreviewsByUrl') &&
+              p9ahHtml.includes('Prosjekt Bryggen: Årsplan Askøy') &&
+              p9ahEn.includes('Article 99 4 D A') &&
+              !p9ahEn.includes('D-A') &&
+              p9ahEn.includes('Article 25 2 and 4') &&
+              p9ahEn.includes('Article 50, 2') &&
+              p9ahEn.includes('Article 6 5') &&
+              p9ahEn.includes('non GPAI') &&
+              p9ahNo.includes('29 ansatte') &&
+              !p9ahNo.includes('29 til 29') &&
+              p9ahNo.includes('19. til 30. juli'),
+            `P9.ah extracts zero-dep PDF text without BDC/Type0 corruption, embeds Studio PDF Reader modal, and polishes 29–29 / (da) / 25(2) and (4) / 50(2) / non-GPAI prosody (pdf=${JSON.stringify(pdfPrev.text)}, en=${JSON.stringify(p9ahEn)}, no=${JSON.stringify(p9ahNo)})`
           );
         }
       }

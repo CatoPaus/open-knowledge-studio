@@ -3,7 +3,7 @@ import * as path from 'path';
 import { spawnSync } from 'child_process';
 
 import { DEFAULT_GEMINI_DEEP_MODEL, type IcmLocalePack, detectMediaMimeAndExtension, formatLocaleTemplate, loadWorkspaceLocale, parseWavMetadata, wrapPcm16InWavHeader } from '../interactions/index.js';
-import { type OKFDocument, type OKFSource, type OkfAdjudicationItem, decodeHtmlEntities, enrichBareDomainSourceTitle, extractIntermissionAdjudications, getOkfTrustTier, healOrphanOkfFootnotes, inferSourceMimeTypeFromUrl, injectBidirectionalBundleLinks, isOkfStale, normalizeCanonicalSourceUrl, normalizeHttpMimeType, normalizeOkfTags, normalizeVerified, parseOkfDocument, regenerateBundleIndexes, serializeOkfDocument, shouldUpgradeSourceTitle, transliterateNordicAscii, truncateSlugAtWordBoundary } from '../okf/index.js';
+import { type OKFDocument, type OKFSource, type OkfAdjudicationItem, type PdfVerificationPreview, decodeHtmlEntities, enrichBareDomainSourceTitle, extractIntermissionAdjudications, getOkfTrustTier, healOrphanOkfFootnotes, inferSourceMimeTypeFromUrl, injectBidirectionalBundleLinks, isOkfStale, normalizeCanonicalSourceUrl, normalizeHttpMimeType, normalizeOkfTags, normalizeVerified, parseOkfDocument, regenerateBundleIndexes, serializeOkfDocument, shouldUpgradeSourceTitle, transliterateNordicAscii, truncateSlugAtWordBoundary } from '../okf/index.js';
 import { detectIcmDomainMode, detectIcmLanguage, extractConceptLinks, extractLastUrlPathSlug, generateBundleVisualization, getOkfTypeColor, walkBundleConcepts } from '../viz/index.js';
 import { A2UI_BASIC_CATALOG_ID, A2UI_ICM_CATALOG_ID, A2UI_MIME_TYPE, A2UI_PROTOCOL_VERSION, type A2uiBundleRunEntry, type A2uiComponent, type A2uiEnvelopeMessage, type A2uiSurfaceGenerationOptions, type A2uiSurfaceGenerationResult } from './types.js';
 import { A2UI_PING_PONG_DEFAULT_PORT, hasAntigravityBrowserCapability, openFileInSystemBrowser, readActivePingPongState, syncA2uiToArtifactDir } from './browser-bridge.js';
@@ -2060,12 +2060,42 @@ export function generateA2uiSurface(
   }
 
   const activeRunKey = resolvedRunId || 'workspace';
+  const pdfPreviewsByUrl: Record<string, PdfVerificationPreview> = {};
+  const collectRunPdfPreviews = (rDir: string) => {
+    if (!rDir) return;
+    const pPath = path.join(rDir, 'stages', '01_research', 'output', 'pdf_previews.json');
+    if (!fs.existsSync(pPath)) return;
+    try {
+      const rawMap = JSON.parse(fs.readFileSync(pPath, 'utf-8'));
+      if (rawMap && typeof rawMap === 'object' && !Array.isArray(rawMap)) {
+        for (const [u, prev] of Object.entries(rawMap)) {
+          if (u && prev && typeof prev === 'object') {
+            pdfPreviewsByUrl[u] = prev as PdfVerificationPreview;
+          }
+        }
+      }
+    } catch {
+      // Ignore malformed pdf_previews.json cache
+    }
+  };
+  if (fs.existsSync(runsRoot)) {
+    for (const d of fs.readdirSync(runsRoot, { withFileTypes: true })) {
+      if (d.isDirectory() && d.name !== '_dry_run') {
+        collectRunPdfPreviews(path.join(runsRoot, d.name));
+      }
+    }
+  }
+  if (resolvedRunDir) {
+    collectRunPdfPreviews(resolvedRunDir);
+  }
+
   const clientPayload = {
     surfaceId,
     catalogId: A2UI_BASIC_CATALOG_ID,
     domainCatalogId: A2UI_ICM_CATALOG_ID,
     ...(workspaceLocale.hasCustomFile ? { locale: workspaceLocale } : {}),
     ...(mainPingPongUrl ? { pingPongUrl: mainPingPongUrl } : {}),
+    ...(Object.keys(pdfPreviewsByUrl).length > 0 ? { pdfPreviewsByUrl } : {}),
     mediaBaseMode: 'run' as const,
     hostRunId: activeRunKey,
     messages,
@@ -2130,6 +2160,33 @@ ${A2UI_STUDIO_CSS}
     </div>
     <div class="a2ui-modal-body">
       <pre class="a2ui-inspector-pre" id="a2ui-inspector-content"></pre>
+    </div>
+  </div>
+</div>
+
+<div class="a2ui-modal-backdrop" id="a2ui-pdf-reader-modal" hidden>
+  <div class="a2ui-modal-dialog a2ui-pdf-reader-dialog">
+    <div class="a2ui-modal-header a2ui-pdf-reader-header">
+      <div class="a2ui-pdf-reader-title-wrap">
+        <strong id="a2ui-pdf-reader-title">${escapeA2uiHtml(loc.ui.pdfReaderTitle || '📄 PDF Source Verification Reader')}</strong>
+        <div class="a2ui-pdf-reader-url" id="a2ui-pdf-reader-url"></div>
+      </div>
+      <div class="a2ui-pdf-reader-actions">
+        <button class="a2ui-btn" id="a2ui-pdf-copy-url" type="button">${escapeA2uiHtml(loc.ui.copyUrlBtn)}</button>
+        <a class="a2ui-btn" id="a2ui-pdf-open-native" href="#" target="_blank" rel="noopener noreferrer" hidden>${escapeA2uiHtml(loc.ui.openExternalPdfBtn || '↗ Open PDF')}</a>
+        <button class="a2ui-btn" id="a2ui-close-pdf-reader" type="button">${escapeA2uiHtml(loc.ui.closeBtn)}</button>
+      </div>
+    </div>
+    <div class="a2ui-modal-body a2ui-pdf-reader-body">
+      <div class="a2ui-pdf-sandbox-banner" id="a2ui-pdf-sandbox-banner" hidden></div>
+      <div class="a2ui-pdf-meta-bar" id="a2ui-pdf-meta-bar"></div>
+      <div class="a2ui-pdf-claims-box" id="a2ui-pdf-claims-box" hidden></div>
+      <div class="a2ui-pdf-search-bar" id="a2ui-pdf-search-bar">
+        <input class="a2ui-input a2ui-pdf-search-input" id="a2ui-pdf-search-input" type="search" placeholder="${escapeA2uiHtml(loc.ui.pdfSearchPlaceholder || '🔎 Filter / highlight in extracted PDF text...')}">
+        <span class="a2ui-pdf-match-count" id="a2ui-pdf-match-count"></span>
+        <button class="a2ui-btn" id="a2ui-pdf-next-match" type="button" hidden>${escapeA2uiHtml(loc.ui.pdfNextMatchBtn || 'Next ↓')}</button>
+      </div>
+      <div class="a2ui-pdf-text-pane" id="a2ui-pdf-text-pane"></div>
     </div>
   </div>
 </div>
@@ -2338,6 +2395,7 @@ ${A2UI_STUDIO_JS}
         domainCatalogId: A2UI_ICM_CATALOG_ID,
         ...(workspaceLocale.hasCustomFile ? { locale: workspaceLocale } : {}),
         ...(siblingPingPongUrl ? { pingPongUrl: siblingPingPongUrl } : {}),
+        ...(Object.keys(pdfPreviewsByUrl).length > 0 ? { pdfPreviewsByUrl } : {}),
         mediaBaseMode: 'run' as const,
         hostRunId: br.runId,
         messages: siblingMessages,

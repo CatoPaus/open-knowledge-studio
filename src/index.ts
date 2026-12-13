@@ -2,7 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 
 import { resolveOksModelStack } from './interactions/index.js';
-import { inferSourceMimeTypeFromUrl, normalizeCanonicalSourceUrl, regenerateBundleIndexes, resolveRedirect, transliterateNordicAscii, truncateSlugAtWordBoundary, validateOkfBundle } from './okf/index.js';
+import { hydrateWorkspacePdfPreviews, inferSourceMimeTypeFromUrl, normalizeCanonicalSourceUrl, regenerateBundleIndexes, resolveRedirect, transliterateNordicAscii, truncateSlugAtWordBoundary, validateOkfBundle } from './okf/index.js';
 import { generateBundleVisualization } from './viz/index.js';
 import { closeActiveA2uiPingPongListener, generateA2uiSurface, openFileInSystemBrowser, startA2uiPingPongListener } from './a2ui/index.js';
 import { checkOkfBundleDrift, checkUpstreamSpecs, formatIcmPipelineStatus, formatIcmWorkspaceValidation, formatOkfBundleDrift, formatOkfBundleInventory, getIcmPipelineStatus, getOkfBundleInventory, validateIcmWorkspace } from './ops/index.js';
@@ -266,6 +266,7 @@ if (
       }
       const targetRunOrPath = a2uiArgs[0];
       const customHtmlOut = a2uiArgs[1];
+      await hydrateWorkspacePdfPreviews('./workspace', targetRunOrPath);
       const a2uiResult = generateA2uiSurface({
         workspaceRoot: './workspace',
         runId: targetRunOrPath,

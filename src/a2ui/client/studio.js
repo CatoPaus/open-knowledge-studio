@@ -129,6 +129,19 @@
     themeSwitchToLight: "☀️ Light",
     themeSwitchToDark: "🌙 Dark",
     themeToggleAriaLabel: "Switch between Light and Dark theme",
+    verifyPdfBtn: "📄 Verify PDF Text",
+    pdfReaderTitle: "📄 PDF Source Verification Reader",
+    pdfSearchPlaceholder: "🔎 Filter / highlight in extracted PDF text...",
+    pdfMatchesCount: "{count} matches",
+    pdfNextMatchBtn: "Next ↓",
+    pdfCitedClaimsHeading: "Cited Claims in Concept ({count})",
+    pdfSandboxNotice:
+      "Embedded IDE previews sandbox Chrome’s native PDF plugin (ERR_BLOCKED_BY_CLIENT). Verify the extracted PDF text and cryptographic SHA-256 digest below, or copy the URL to view original page layout in an external browser tab.",
+    pdfScannedNotice:
+      "This PDF contains scanned or vector graphics without an embedded selectable text layer. Copy the URL above to view the pages in an external browser tab.",
+    pdfUnavailableNotice:
+      "Extracted PDF text is not cached for this source yet. Copy the URL above to open the PDF in an external browser tab.",
+    openExternalPdfBtn: "↗ Open PDF",
   };
 
   var DEFAULT_CLIENT_PROSODY = {
@@ -4353,6 +4366,13 @@
           card.href = rawUrl;
           card.target = "_blank";
           card.rel = "noopener noreferrer";
+          if (isPdfSourceEntry(rawUrl, entry.src) && isEmbeddedSandboxedPreview()) {
+            card.addEventListener("click", function (ev) {
+              ev.preventDefault();
+              ev.stopPropagation();
+              openPdfVerificationModal(surface, entry.src, cid);
+            });
+          }
         } else {
           card.href = "#okf-src-" + cid;
           card.setAttribute("data-fn-jump", cid);
@@ -8855,6 +8875,15 @@
             : "") +
           "</div>";
         sc.innerHTML = headerHtml;
+        if (mimeInfo.group === "pdf" && rawUrl && isEmbeddedSandboxedPreview()) {
+          sc.querySelectorAll("a.okf-src-title, a.okf-src-url-sub").forEach(function (aEl) {
+            aEl.addEventListener("click", function (ev) {
+              ev.preventDefault();
+              ev.stopPropagation();
+              openPdfVerificationModal(surface, src, rawId);
+            });
+          });
+        }
 
         if (!viewingStub || rawUrl) {
           const actionRow = document.createElement("div");
@@ -8863,6 +8892,20 @@
           actionRow.style.justifyContent = "flex-end";
           actionRow.style.gap = "6px";
           actionRow.style.flexWrap = "wrap";
+
+          if (rawUrl && mimeInfo.group === "pdf") {
+            const verifyPdfBtn = document.createElement("button");
+            verifyPdfBtn.type = "button";
+            verifyPdfBtn.className = "a2ui-btn okf-verify-pdf-btn";
+            verifyPdfBtn.setAttribute("data-src-id", rawId);
+            verifyPdfBtn.style.padding = "3px 8px";
+            verifyPdfBtn.style.fontSize = "11.5px";
+            verifyPdfBtn.textContent = tClient(surface, "verifyPdfBtn");
+            verifyPdfBtn.addEventListener("click", function () {
+              openPdfVerificationModal(surface, src, rawId);
+            });
+            actionRow.appendChild(verifyPdfBtn);
+          }
 
           if (rawUrl) {
             const copyUrlLabel = tClient(surface, "copyUrlBtn");
@@ -9592,6 +9635,302 @@
     exportBtn.addEventListener("click", () => {
       const surface = surfaces[activeSurfaceId];
       if (surface) dispatchClientAction(surface, "topbar", "exportSurfaceJson", {});
+    });
+  }
+
+  // Sandbox-Safe PDF Source Verification Reader Modal Wiring
+  function isEmbeddedSandboxedPreview() {
+    try {
+      if (typeof window === "undefined") return false;
+      if (window.self !== window.top) return true;
+      if (typeof navigator !== "undefined" && navigator.pdfViewerEnabled === false) return true;
+    } catch (_e) {
+      return true;
+    }
+    return false;
+  }
+
+  function isPdfSourceEntry(rawUrl, srcObj) {
+    const mime = String((srcObj && (srcObj.mime_type || srcObj.mimeType)) || "")
+      .trim()
+      .toLowerCase();
+    if (mime.indexOf("application/pdf") === 0) return true;
+    const cleanPath = String(rawUrl || "").split("#")[0].split("?")[0].toLowerCase();
+    return /\.pdf$/.test(cleanPath) || /[?&](?:format|type|output)=pdf\b/i.test(String(rawUrl || ""));
+  }
+
+  function lookupPdfPreviewForUrl(rawUrl) {
+    if (!rawUrl || !payload || !payload.pdfPreviewsByUrl) return null;
+    const map = payload.pdfPreviewsByUrl;
+    const clean = String(rawUrl).trim().split("#")[0];
+    if (map[clean]) return map[clean];
+    if (map[rawUrl]) return map[rawUrl];
+    const lower = clean.toLowerCase();
+    const keys = Object.keys(map);
+    for (let i = 0; i < keys.length; i++) {
+      if (keys[i].toLowerCase() === lower) return map[keys[i]];
+    }
+    return null;
+  }
+
+  function formatByteSizeHuman(bytes) {
+    const n = Number(bytes || 0);
+    if (!(n > 0)) return "";
+    if (n >= 1024 * 1024) return (n / (1024 * 1024)).toFixed(2) + " MiB";
+    if (n >= 1024) return (n / 1024).toFixed(1) + " KiB";
+    return n + " B";
+  }
+
+  function collectCitedClaimLinesForSource(surface, srcId) {
+    if (!surface || !surface.dataModel || !srcId) return [];
+    const md = String(resolvePointer(surface.dataModel, "/okf/markdown") || "");
+    if (!md) return [];
+    const needle = "[^" + srcId + "]";
+    const out = [];
+    md.split(/\r?\n/).forEach(function (line) {
+      const trimmed = line.trim();
+      if (!trimmed || trimmed.indexOf("[^" + srcId + "]:") === 0) return;
+      if (trimmed.indexOf(needle) !== -1) {
+        const cleaned = trimmed
+          .replace(/\[\^[^\]]+\]/g, "")
+          .replace(/^[-*+>0-9.)\s|]+/, "")
+          .replace(/\|/g, " · ")
+          .replace(/\*\*([^*]+)\*\*/g, "$1")
+          .replace(/\s+/g, " ")
+          .trim();
+        if (cleaned && out.indexOf(cleaned) === -1) out.push(cleaned);
+      }
+    });
+    return out;
+  }
+
+  const pdfModal = document.getElementById("a2ui-pdf-reader-modal");
+  const pdfCloseBtn = document.getElementById("a2ui-close-pdf-reader");
+  const pdfCopyBtn = document.getElementById("a2ui-pdf-copy-url");
+  const pdfOpenNativeLink = document.getElementById("a2ui-pdf-open-native");
+  const pdfSearchInput = document.getElementById("a2ui-pdf-search-input");
+  const pdfMatchCountEl = document.getElementById("a2ui-pdf-match-count");
+  const pdfNextMatchBtn = document.getElementById("a2ui-pdf-next-match");
+  const pdfTextPane = document.getElementById("a2ui-pdf-text-pane");
+  let activePdfRawText = "";
+  let activePdfUrl = "";
+  let activePdfMatchIdx = 0;
+
+  function renderPdfTextWithHighlight(query) {
+    if (!pdfTextPane) return;
+    const q = String(query || "").trim();
+    if (!activePdfRawText) {
+      if (pdfMatchCountEl) pdfMatchCountEl.textContent = "";
+      if (pdfNextMatchBtn) pdfNextMatchBtn.hidden = true;
+      return;
+    }
+    if (!q) {
+      pdfTextPane.textContent = activePdfRawText;
+      if (pdfMatchCountEl) pdfMatchCountEl.textContent = "";
+      if (pdfNextMatchBtn) pdfNextMatchBtn.hidden = true;
+      return;
+    }
+    const escapedRe = q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const re = new RegExp(escapedRe, "gi");
+    let count = 0;
+    let lastIdx = 0;
+    let html = "";
+    let m;
+    while ((m = re.exec(activePdfRawText)) !== null) {
+      if (m[0].length === 0) {
+        re.lastIndex++;
+        continue;
+      }
+      html += escapeHtml(activePdfRawText.slice(lastIdx, m.index));
+      html +=
+        '<mark class="a2ui-pdf-mark" data-match-idx="' +
+        count +
+        '">' +
+        escapeHtml(m[0]) +
+        "</mark>";
+      count++;
+      lastIdx = m.index + m[0].length;
+      if (count >= 500) break;
+    }
+    html += escapeHtml(activePdfRawText.slice(lastIdx));
+    pdfTextPane.innerHTML = html;
+    const surf = surfaces[activeSurfaceId] || null;
+    if (pdfMatchCountEl) {
+      pdfMatchCountEl.textContent = tClient(surf, "pdfMatchesCount", { count: count });
+    }
+    if (pdfNextMatchBtn) {
+      pdfNextMatchBtn.hidden = count <= 1;
+    }
+    activePdfMatchIdx = 0;
+    if (count > 0) focusPdfMatchAt(0);
+  }
+
+  function focusPdfMatchAt(idx) {
+    if (!pdfTextPane) return;
+    const marks = pdfTextPane.querySelectorAll("mark.a2ui-pdf-mark");
+    if (!marks.length) return;
+    const safeIdx = ((idx % marks.length) + marks.length) % marks.length;
+    activePdfMatchIdx = safeIdx;
+    marks.forEach(function (el, i) {
+      if (i === safeIdx) el.classList.add("active-match");
+      else el.classList.remove("active-match");
+    });
+    if (marks[safeIdx].scrollIntoView) {
+      marks[safeIdx].scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+  }
+
+  function openPdfVerificationModal(surface, srcObj, srcId) {
+    if (!pdfModal) return;
+    const surf = surface || surfaces[activeSurfaceId] || null;
+    const rawUrl = String((srcObj && (srcObj.resource || srcObj.url)) || "").trim();
+    const rawTitle = String((srcObj && srcObj.title) || srcId || rawUrl).trim();
+    activePdfUrl = rawUrl;
+
+    const titleEl = document.getElementById("a2ui-pdf-reader-title");
+    const urlEl = document.getElementById("a2ui-pdf-reader-url");
+    const bannerEl = document.getElementById("a2ui-pdf-sandbox-banner");
+    const metaEl = document.getElementById("a2ui-pdf-meta-bar");
+    const claimsEl = document.getElementById("a2ui-pdf-claims-box");
+    const searchBarEl = document.getElementById("a2ui-pdf-search-bar");
+
+    if (titleEl) {
+      titleEl.textContent = "📄 " + (srcId ? "[^" + srcId + "] " : "") + rawTitle;
+    }
+    if (urlEl) {
+      urlEl.textContent = rawUrl;
+    }
+    if (pdfCopyBtn) {
+      pdfCopyBtn.textContent = tClient(surf, "copyUrlBtn");
+    }
+    const sandboxed = isEmbeddedSandboxedPreview();
+    if (bannerEl) {
+      bannerEl.hidden = !sandboxed;
+      bannerEl.textContent = sandboxed ? tClient(surf, "pdfSandboxNotice") : "";
+    }
+    if (pdfOpenNativeLink) {
+      if (!sandboxed && rawUrl) {
+        pdfOpenNativeLink.href = rawUrl;
+        pdfOpenNativeLink.hidden = false;
+        pdfOpenNativeLink.textContent = tClient(surf, "openExternalPdfBtn");
+      } else {
+        pdfOpenNativeLink.hidden = true;
+      }
+    }
+
+    const preview = lookupPdfPreviewForUrl(rawUrl);
+    if (metaEl) {
+      const chips = ['<span class="src-chip mime-badge mime-pdf">📄 PDF · application/pdf</span>'];
+      if (preview && preview.pageCount > 0) {
+        chips.push('<span class="src-chip">📑 ' + escapeHtml(String(preview.pageCount)) + " pages</span>");
+      }
+      if (preview && preview.byteLength > 0) {
+        chips.push('<span class="src-chip">📦 ' + escapeHtml(formatByteSizeHuman(preview.byteLength)) + "</span>");
+      }
+      if (srcObj && srcObj.last_modified) {
+        chips.push('<span class="src-chip modified">modified: ' + escapeHtml(String(srcObj.last_modified)) + "</span>");
+      }
+      if (preview && preview.sha256) {
+        chips.push(
+          '<span class="src-chip" title="SHA-256: ' +
+            escapeHtml(preview.sha256) +
+            '">🔒 SHA-256: ' +
+            escapeHtml(preview.sha256.slice(0, 16)) +
+            "…</span>"
+        );
+      }
+      metaEl.innerHTML = chips.join("");
+    }
+
+    if (claimsEl) {
+      const claims = collectCitedClaimLinesForSource(surf, srcId);
+      if (claims.length > 0) {
+        let ch =
+          "<details open><summary>" +
+          escapeHtml(tClient(surf, "pdfCitedClaimsHeading", { count: claims.length })) +
+          '</summary><ul class="a2ui-pdf-claims-list">';
+        claims.slice(0, 8).forEach(function (c) {
+          ch += "<li>" + escapeHtml(c) + "</li>";
+        });
+        ch += "</ul></details>";
+        claimsEl.innerHTML = ch;
+        claimsEl.hidden = false;
+      } else {
+        claimsEl.innerHTML = "";
+        claimsEl.hidden = true;
+      }
+    }
+
+    if (pdfSearchInput) pdfSearchInput.value = "";
+    if (pdfMatchCountEl) pdfMatchCountEl.textContent = "";
+    if (pdfNextMatchBtn) pdfNextMatchBtn.hidden = true;
+
+    if (preview && preview.text && preview.text.trim()) {
+      activePdfRawText = preview.text;
+      if (searchBarEl) searchBarEl.hidden = false;
+      if (pdfTextPane) pdfTextPane.textContent = activePdfRawText;
+    } else {
+      activePdfRawText = "";
+      if (searchBarEl) searchBarEl.hidden = true;
+      if (pdfTextPane) {
+        pdfTextPane.textContent =
+          preview && preview.isScannedImageOnly
+            ? tClient(surf, "pdfScannedNotice")
+            : tClient(surf, "pdfUnavailableNotice");
+      }
+    }
+
+    pdfModal.hidden = false;
+    if (pdfSearchInput && activePdfRawText) {
+      setTimeout(function () {
+        try {
+          pdfSearchInput.focus();
+        } catch (_e) {}
+      }, 20);
+    }
+  }
+
+  if (pdfCopyBtn) {
+    bindCopyBtn(
+      pdfCopyBtn,
+      function () {
+        return activePdfUrl;
+      },
+      DEFAULT_CLIENT_UI.copyUrlBtn
+    );
+  }
+  if (pdfCloseBtn && pdfModal) {
+    pdfCloseBtn.addEventListener("click", function () {
+      pdfModal.hidden = true;
+    });
+  }
+  if (pdfModal) {
+    pdfModal.addEventListener("click", function (ev) {
+      if (ev.target === pdfModal) pdfModal.hidden = true;
+    });
+  }
+  if (pdfSearchInput) {
+    pdfSearchInput.addEventListener("input", function () {
+      renderPdfTextWithHighlight(pdfSearchInput.value || "");
+    });
+    pdfSearchInput.addEventListener("keydown", function (ev) {
+      if (ev.key === "Enter") {
+        ev.preventDefault();
+        focusPdfMatchAt(activePdfMatchIdx + 1);
+      }
+    });
+  }
+  if (pdfNextMatchBtn) {
+    pdfNextMatchBtn.addEventListener("click", function () {
+      focusPdfMatchAt(activePdfMatchIdx + 1);
+    });
+  }
+  if (typeof document !== "undefined") {
+    document.addEventListener("keydown", function (ev) {
+      if (ev.key === "Escape") {
+        if (pdfModal && !pdfModal.hidden) pdfModal.hidden = true;
+        else if (modal && !modal.hidden) modal.hidden = true;
+      }
     });
   }
 

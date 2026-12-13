@@ -1698,3 +1698,109 @@ li > .dr-cite-drawer {
     transform: rotate(90deg);
   }
 }
+
+/* In-Studio Sandbox-Safe PDF Source Verification Reader Modal */
+.a2ui-pdf-reader-dialog {
+  max-width: 980px;
+  max-height: 88vh;
+}
+.a2ui-pdf-reader-header {
+  gap: 12px;
+  align-items: flex-start;
+}
+.a2ui-pdf-reader-title-wrap {
+  min-width: 0;
+  flex: 1;
+}
+.a2ui-pdf-reader-url {
+  font-size: 11px;
+  color: var(--text-muted);
+  word-break: break-all;
+  margin-top: 3px;
+}
+.a2ui-pdf-reader-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+.a2ui-pdf-reader-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.a2ui-pdf-sandbox-banner {
+  font-size: 12px;
+  line-height: 1.45;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--surface-elevated);
+  border: 1px solid var(--border-strong);
+  color: var(--text);
+}
+.a2ui-pdf-meta-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.a2ui-pdf-claims-box {
+  font-size: 12px;
+  line-height: 1.45;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--surface-elevated);
+  border: 1px solid var(--border);
+}
+.a2ui-pdf-claims-box summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--heading);
+}
+.a2ui-pdf-claims-list {
+  margin: 6px 0 0 18px;
+  padding: 0;
+}
+.a2ui-pdf-claims-list li {
+  margin-bottom: 4px;
+}
+.a2ui-pdf-search-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.a2ui-pdf-search-input {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 10px;
+  font-size: 12.5px;
+}
+.a2ui-pdf-match-count {
+  font-size: 11.5px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+.a2ui-pdf-text-pane {
+  background: var(--pre-bg);
+  color: var(--pre-fg);
+  border: 1px solid var(--pre-border);
+  border-radius: 8px;
+  padding: 14px 16px;
+  font-size: 12.5px;
+  line-height: 1.55;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-y: auto;
+  max-height: 52vh;
+}
+.a2ui-pdf-mark {
+  background: rgba(250, 204, 21, 0.42);
+  color: inherit;
+  padding: 0 2px;
+  border-radius: 3px;
+}
+.a2ui-pdf-mark.active-match {
+  outline: 2px solid var(--link);
+  background: rgba(250, 204, 21, 0.72);
+}

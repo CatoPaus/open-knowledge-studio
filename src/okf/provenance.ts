@@ -1,5 +1,7 @@
+import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
+import * as zlib from 'zlib';
 
 import { decodeHtmlEntities, extractHtmlModifiedFromSnippet, extractPdfModifiedFromLatin1, parseHttpLastModified, parseValidIsoTimestamp } from './timestamps.js';
 import { type OKFDocument, type OKFSource, RESERVED_OKF_FILENAMES, parseOkfDocument, stripFootnoteFromMarkdownFence, transliterateNordicAscii, truncateSlugAtWordBoundary, withProtectedMarkdownFences } from './document.js';
@@ -2351,4 +2353,990 @@ export function inspectSourceDomainProvenance(source: {
     claimedPublisher: candidatePub,
     domainMismatch: !matchesHost || Boolean(viaAnnotMatch),
   };
+}
+
+export interface PdfVerificationPreview {
+  sha256: string;
+  byteLength: number;
+  pageCount: number;
+  extractedChars: number;
+  truncated: boolean;
+  isScannedImageOnly: boolean;
+  text: string;
+}
+
+const PDF_WIN_ANSI_80_9F: Record<number, string> = {
+  0x80: '\u20AC',
+  0x82: '\u201A',
+  0x84: '\u201E',
+  0x85: '\u2026',
+  0x86: '\u2020',
+  0x87: '\u2021',
+  0x88: '\u02C6',
+  0x89: '\u2030',
+  0x8a: '\u0160',
+  0x8b: '\u2039',
+  0x8c: '\u0152',
+  0x8e: '\u017D',
+  0x91: '\u2018',
+  0x92: '\u2019',
+  0x93: '\u201C',
+  0x94: '\u201D',
+  0x95: '\u2022',
+  0x96: '\u2013',
+  0x97: '\u2014',
+  0x98: '\u02DC',
+  0x99: '\u2122',
+  0x9a: '\u0161',
+  0x9b: '\u203A',
+  0x9c: '\u0153',
+  0x9e: '\u017E',
+  0x9f: '\u0178',
+};
+
+const PDF_MAC_ROMAN_HIGH: Record<number, string> = {
+  0x80: 'Ä',
+  0x81: 'Å',
+  0x82: 'Ç',
+  0x83: 'É',
+  0x84: 'Ñ',
+  0x85: 'Ö',
+  0x86: 'Ü',
+  0x87: 'á',
+  0x88: 'à',
+  0x89: 'â',
+  0x8a: 'ä',
+  0x8c: 'å',
+  0x8e: 'é',
+  0x8f: 'è',
+  0x90: 'ê',
+  0x91: 'ë',
+  0x9a: 'ö',
+  0x9f: 'ü',
+  0xa4: '§',
+  0xa7: 'ß',
+  0xae: 'Æ',
+  0xaf: 'Ø',
+  0xbe: 'æ',
+  0xbf: 'ø',
+  0xc7: '«',
+  0xc8: '»',
+  0xc9: '…',
+  0xca: ' ',
+  0xd0: '–',
+  0xd1: '—',
+  0xd2: '“',
+  0xd3: '”',
+  0xd4: '‘',
+  0xd5: '’',
+};
+
+const PDF_GLYPH_NAME_TO_CHAR: Record<string, string> = {
+  space: ' ',
+  nbspace: ' ',
+  exclam: '!',
+  quotedbl: '"',
+  numbersign: '#',
+  dollar: '$',
+  percent: '%',
+  ampersand: '&',
+  quotesingle: "'",
+  parenleft: '(',
+  parenright: ')',
+  asterisk: '*',
+  plus: '+',
+  comma: ',',
+  hyphen: '-',
+  minus: '-',
+  sfthyphen: '-',
+  period: '.',
+  slash: '/',
+  colon: ':',
+  semicolon: ';',
+  less: '<',
+  equal: '=',
+  greater: '>',
+  question: '?',
+  at: '@',
+  bracketleft: '[',
+  backslash: '\\',
+  bracketright: ']',
+  asciicircum: '^',
+  underscore: '_',
+  quoteleft: '‘',
+  quoteright: '’',
+  quotedblleft: '“',
+  quotedblright: '”',
+  quotedblbase: '„',
+  guillemotleft: '«',
+  guillemotright: '»',
+  endash: '–',
+  emdash: '—',
+  bullet: '•',
+  periodcentered: '·',
+  ellipsis: '…',
+  section: '§',
+  paragraph: '¶',
+  degree: '°',
+  plusminus: '±',
+  multiply: '×',
+  divide: '÷',
+  copyright: '©',
+  registered: '®',
+  trademark: '™',
+  Euro: '€',
+  sterling: '£',
+  yen: '¥',
+  zero: '0',
+  one: '1',
+  two: '2',
+  three: '3',
+  four: '4',
+  five: '5',
+  six: '6',
+  seven: '7',
+  eight: '8',
+  nine: '9',
+  twosuperior: '²',
+  threesuperior: '³',
+  onesuperior: '¹',
+  Aring: 'Å',
+  aring: 'å',
+  AE: 'Æ',
+  ae: 'æ',
+  Oslash: 'Ø',
+  oslash: 'ø',
+  Adieresis: 'Ä',
+  adieresis: 'ä',
+  Odieresis: 'Ö',
+  odieresis: 'ö',
+  Udieresis: 'Ü',
+  udieresis: 'ü',
+  Agrave: 'À',
+  agrave: 'à',
+  Aacute: 'Á',
+  aacute: 'á',
+  Acircumflex: 'Â',
+  acircumflex: 'â',
+  Atilde: 'Ã',
+  atilde: 'ã',
+  Ccedilla: 'Ç',
+  ccedilla: 'ç',
+  Egrave: 'È',
+  egrave: 'è',
+  Eacute: 'É',
+  eacute: 'é',
+  Ecircumflex: 'Ê',
+  ecircumflex: 'ê',
+  Edieresis: 'Ë',
+  edieresis: 'ë',
+  Iacute: 'Í',
+  iacute: 'í',
+  Ntilde: 'Ñ',
+  ntilde: 'ñ',
+  Ograve: 'Ò',
+  ograve: 'ò',
+  Oacute: 'Ó',
+  oacute: 'ó',
+  Ocircumflex: 'Ô',
+  ocircumflex: 'ô',
+  Uacute: 'Ú',
+  uacute: 'ú',
+  Yacute: 'Ý',
+  yacute: 'ý',
+  Thorne: 'Þ',
+  Thorn: 'Þ',
+  thorn: 'þ',
+  Eth: 'Ð',
+  eth: 'ð',
+  germandbls: 'ß',
+  fi: 'fi',
+  fl: 'fl',
+  ff: 'ff',
+  ffi: 'ffi',
+  ffl: 'ffl',
+};
+
+type PdfToken =
+  | { type: 'str'; bytes: number[] }
+  | { type: 'num'; value: number }
+  | { type: 'name'; value: string }
+  | { type: 'op'; value: string }
+  | { type: '[' }
+  | { type: ']' };
+
+function parsePdfToUnicodeCMap(cmapText: string): Map<number, string> {
+  const map = new Map<number, string>();
+  const hexToUtf16 = (hex: string): string => {
+    let val = '';
+    for (let i = 0; i + 3 < hex.length; i += 4) {
+      const cp = parseInt(hex.slice(i, i + 4), 16);
+      if (!Number.isNaN(cp) && cp > 0) val += String.fromCharCode(cp);
+    }
+    if (!val && hex.length === 2) {
+      const b = parseInt(hex, 16);
+      if (!Number.isNaN(b) && b > 0) val = String.fromCharCode(b);
+    }
+    return val;
+  };
+  for (const m of cmapText.matchAll(/beginbfchar([\s\S]*?)endbfchar/g)) {
+    for (const pair of m[1].matchAll(/<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>/g)) {
+      map.set(parseInt(pair[1], 16), hexToUtf16(pair[2]));
+    }
+  }
+  for (const m of cmapText.matchAll(/beginbfrange([\s\S]*?)endbfrange/g)) {
+    for (const rng of m[1].matchAll(
+      /<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>\s*(?:<([0-9A-Fa-f]+)>|\[([^\]]*)\])/g
+    )) {
+      const start = parseInt(rng[1], 16);
+      const end = parseInt(rng[2], 16);
+      if (rng[3]) {
+        const baseVal = hexToUtf16(rng[3]);
+        const firstCode = baseVal.charCodeAt(0) || 0;
+        const rest = baseVal.slice(1);
+        for (let c = start; c <= end && c - start <= 2048; c++) {
+          map.set(c, String.fromCharCode(firstCode + (c - start)) + rest);
+        }
+      } else if (rng[4]) {
+        const arr = Array.from(rng[4].matchAll(/<([0-9A-Fa-f]+)>/g), (x) => hexToUtf16(x[1]));
+        for (let idx = 0; idx < arr.length && start + idx <= end; idx++) {
+          map.set(start + idx, arr[idx]);
+        }
+      }
+    }
+  }
+  return map;
+}
+
+function extractPdfBalancedDict(src: string, key: string): string {
+  const idx = src.indexOf(key);
+  if (idx === -1) return '';
+  const open = src.indexOf('<<', idx + key.length);
+  if (open === -1) return '';
+  let depth = 0;
+  for (let i = open; i < src.length - 1; i++) {
+    if (src[i] === '<' && src[i + 1] === '<') {
+      depth++;
+      i++;
+    } else if (src[i] === '>' && src[i + 1] === '>') {
+      depth--;
+      i++;
+      if (depth === 0) return src.slice(open, i + 1);
+    }
+  }
+  return src.slice(open);
+}
+
+function tokenizePdfContentStream(streamText: string): PdfToken[] {
+  const tokens: PdfToken[] = [];
+  let i = 0;
+  const len = streamText.length;
+  while (i < len) {
+    const ch = streamText[i];
+    if (ch <= ' ') {
+      i++;
+      continue;
+    }
+    if (ch === '%') {
+      while (i < len && streamText[i] !== '\n' && streamText[i] !== '\r') i++;
+      continue;
+    }
+    if (ch === '<' && streamText[i + 1] === '<') {
+      // Skip inline marked-content property dicts (`<< /Lang (nb-NO) /MCID 0 >> BDC`) so property strings do not leak into prose
+      let dictDepth = 1;
+      i += 2;
+      while (i < len && dictDepth > 0) {
+        if (streamText[i] === '\\') {
+          i += 2;
+          continue;
+        }
+        if (streamText[i] === '(') {
+          let pd = 1;
+          i++;
+          while (i < len && pd > 0) {
+            if (streamText[i] === '\\') {
+              i += 2;
+              continue;
+            }
+            if (streamText[i] === '(') pd++;
+            else if (streamText[i] === ')') pd--;
+            i++;
+          }
+          continue;
+        }
+        if (streamText[i] === '<' && streamText[i + 1] === '<') {
+          dictDepth++;
+          i += 2;
+          continue;
+        }
+        if (streamText[i] === '>' && streamText[i + 1] === '>') {
+          dictDepth--;
+          i += 2;
+          continue;
+        }
+        i++;
+      }
+      continue;
+    }
+    if (ch === '(') {
+      let depth = 1;
+      i++;
+      const bytes: number[] = [];
+      while (i < len && depth > 0) {
+        const c = streamText.charCodeAt(i);
+        if (c === 92) {
+          i++;
+          if (i >= len) break;
+          const e = streamText[i];
+          if (e === 'n') bytes.push(10);
+          else if (e === 'r') bytes.push(13);
+          else if (e === 't') bytes.push(9);
+          else if (e === 'b') bytes.push(8);
+          else if (e === 'f') bytes.push(12);
+          else if (e >= '0' && e <= '7') {
+            let oct = e;
+            if (i + 1 < len && streamText[i + 1] >= '0' && streamText[i + 1] <= '7') {
+              oct += streamText[++i];
+            }
+            if (i + 1 < len && streamText[i + 1] >= '0' && streamText[i + 1] <= '7') {
+              oct += streamText[++i];
+            }
+            bytes.push(parseInt(oct, 8) & 0xff);
+          } else if (e === '\r' || e === '\n') {
+            if (e === '\r' && streamText[i + 1] === '\n') i++;
+          } else {
+            bytes.push(e.charCodeAt(0) & 0xff);
+          }
+          i++;
+          continue;
+        }
+        if (c === 40) {
+          depth++;
+          bytes.push(40);
+          i++;
+          continue;
+        }
+        if (c === 41) {
+          depth--;
+          if (depth > 0) bytes.push(41);
+          i++;
+          continue;
+        }
+        bytes.push(c & 0xff);
+        i++;
+      }
+      tokens.push({ type: 'str', bytes });
+      continue;
+    }
+    if (ch === '<') {
+      i++;
+      let hex = '';
+      while (i < len && streamText[i] !== '>') {
+        const hc = streamText[i];
+        if ((hc >= '0' && hc <= '9') || (hc >= 'A' && hc <= 'F') || (hc >= 'a' && hc <= 'f')) {
+          hex += hc;
+        }
+        i++;
+      }
+      if (i < len && streamText[i] === '>') i++;
+      if (hex.length % 2 === 1) hex += '0';
+      const bytes: number[] = [];
+      for (let k = 0; k < hex.length; k += 2) {
+        bytes.push(parseInt(hex.slice(k, k + 2), 16));
+      }
+      tokens.push({ type: 'str', bytes });
+      continue;
+    }
+    if (ch === '[' || ch === ']') {
+      tokens.push({ type: ch });
+      i++;
+      continue;
+    }
+    if (ch === '/') {
+      i++;
+      let name = '';
+      while (i < len && !/[\s()<>[\]{}/%]/.test(streamText[i])) name += streamText[i++];
+      tokens.push({ type: 'name', value: name });
+      continue;
+    }
+    let word = '';
+    while (i < len && !/[\s()<>[\]{}/%]/.test(streamText[i])) word += streamText[i++];
+    if (!word) {
+      i++;
+      continue;
+    }
+    if (/^[-+]?(?:\d+\.?\d*|\.\d+)$/.test(word)) {
+      tokens.push({ type: 'num', value: Number(word) });
+    } else {
+      tokens.push({ type: 'op', value: word });
+    }
+  }
+  return tokens;
+}
+
+/**
+ * Zero-dependency ISO 32000-1 PDF text & cryptographic verification preview extractor
+ * (`node:zlib` + `node:crypto`, zero runtime npm packages, zero LLM tokens).
+ * Unpacks `/FlateDecode` streams and PDF 1.5+ `/ObjStm` object streams, resolves per-page
+ * `/Resources -> /Font` (`/Subtype /Type0` 2-byte CID vs 1-byte `/TrueType`/`/Type1` `/ToUnicode`
+ * CMaps and `/Encoding /Differences` / `/MacRomanEncoding`), and renders `[Page N]` searchable text
+ * so Studio reviewers can verify cited PDFs inside sandboxed IDE previews without `ERR_BLOCKED_BY_CLIENT`.
+ */
+export function extractPdfVerificationPreview(
+  pdfBytes: Buffer,
+  options?: { maxChars?: number; maxPages?: number }
+): PdfVerificationPreview {
+  const maxChars = Math.max(512, options?.maxChars ?? 16000);
+  const maxPages = Math.max(1, options?.maxPages ?? 60);
+  const sha256 = crypto.createHash('sha256').update(pdfBytes).digest('hex');
+  const byteLength = pdfBytes.length;
+
+  if (!pdfBytes || pdfBytes.length < 8 || !pdfBytes.subarray(0, 1024).toString('latin1').includes('%PDF-')) {
+    return {
+      sha256,
+      byteLength,
+      pageCount: 0,
+      extractedChars: 0,
+      truncated: false,
+      isScannedImageOnly: true,
+      text: '',
+    };
+  }
+
+  const latin1 = pdfBytes.toString('latin1');
+  const objBodies = new Map<number, string>();
+  const decodedStreams = new Map<number, string>();
+  const orderedStreamObjs: number[] = [];
+
+  for (const m of latin1.matchAll(/(\d+)\s+\d+\s+obj\b([\s\S]*?)endobj\b/g)) {
+    const objNum = Number(m[1]);
+    const body = m[2];
+    const sIdx = body.indexOf('stream');
+    if (sIdx === -1) {
+      objBodies.set(objNum, body);
+      continue;
+    }
+    const dict = body.slice(0, sIdx);
+    objBodies.set(objNum, dict);
+    if (/\/Subtype\s*\/(?:Image|XML)\b|\/Type\s*\/Metadata\b/.test(dict)) continue;
+
+    const absObjStart = (m.index ?? 0) + m[0].indexOf(body);
+    let dataStart = absObjStart + sIdx + 6;
+    if (latin1[dataStart] === '\r' && latin1[dataStart + 1] === '\n') dataStart += 2;
+    else if (latin1[dataStart] === '\n' || latin1[dataStart] === '\r') dataStart += 1;
+    else continue;
+    const eIdx = latin1.indexOf('endstream', dataStart);
+    if (eIdx === -1) continue;
+
+    let rawSlice = pdfBytes.subarray(dataStart, eIdx);
+    if (rawSlice.length > 0 && rawSlice[rawSlice.length - 1] === 0x0a) {
+      rawSlice = rawSlice.subarray(0, rawSlice.length - 1);
+    }
+    if (rawSlice.length > 0 && rawSlice[rawSlice.length - 1] === 0x0d) {
+      rawSlice = rawSlice.subarray(0, rawSlice.length - 1);
+    }
+
+    let dec: string | null = null;
+    if (/\/FlateDecode\b/.test(dict)) {
+      try {
+        dec = zlib.inflateSync(rawSlice).toString('latin1');
+      } catch {
+        dec = null;
+      }
+    } else if (!/\/Filter\b/.test(dict)) {
+      dec = rawSlice.toString('latin1');
+    }
+    if (!dec) continue;
+
+    if (/\/Type\s*\/ObjStm\b/.test(dict)) {
+      const firstM = dict.match(/\/First\s+(\d+)/);
+      if (firstM) {
+        const firstOff = Number(firstM[1]);
+        const headerPairs = dec
+          .slice(0, firstOff)
+          .trim()
+          .split(/\s+/)
+          .map(Number);
+        for (let k = 0; k + 1 < headerPairs.length; k += 2) {
+          const subObjNum = headerPairs[k];
+          const subStart = firstOff + headerPairs[k + 1];
+          const subEnd = k + 3 < headerPairs.length ? firstOff + headerPairs[k + 3] : dec.length;
+          if (Number.isFinite(subObjNum) && !objBodies.has(subObjNum)) {
+            objBodies.set(subObjNum, dec.slice(subStart, subEnd));
+          }
+        }
+      }
+      continue;
+    }
+
+    decodedStreams.set(objNum, dec);
+    orderedStreamObjs.push(objNum);
+  }
+
+  interface PdfFontCodec {
+    map: Map<number, string>;
+    twoByte: boolean;
+  }
+
+  const cmapByObj = new Map<number, Map<number, string>>();
+  for (const [objNum, dec] of decodedStreams) {
+    if (dec.includes('begincmap') || dec.includes('beginbfchar') || dec.includes('beginbfrange')) {
+      cmapByObj.set(objNum, parsePdfToUnicodeCMap(dec));
+    }
+  }
+
+  const parseFontCodec = (fontObjNum: number): PdfFontCodec | null => {
+    const dict = objBodies.get(fontObjNum) || '';
+    if (!dict) return null;
+    const isType0 = /\/Subtype\s*\/Type0\b/.test(dict);
+    const tu = dict.match(/\/ToUnicode\s+(\d+)\s+\d+\s+R/);
+    if (tu && cmapByObj.has(Number(tu[1]))) {
+      return { map: cmapByObj.get(Number(tu[1]))!, twoByte: isType0 };
+    }
+    let encText = dict;
+    const encRef = dict.match(/\/Encoding\s+(\d+)\s+\d+\s+R/);
+    if (encRef && objBodies.has(Number(encRef[1]))) {
+      encText += '\n' + (objBodies.get(Number(encRef[1])) || '');
+    }
+    const isMac = /\/MacRomanEncoding\b/.test(encText);
+    const diffMatch = encText.match(/\/Differences\s*\[([\s\S]*?)\]/);
+    const map = new Map<number, string>();
+    if (isMac) {
+      for (const [k, v] of Object.entries(PDF_MAC_ROMAN_HIGH)) {
+        map.set(Number(k), v);
+      }
+    }
+    if (diffMatch) {
+      let code = 0;
+      for (const tok of diffMatch[1].matchAll(/(\d+)|\/([A-Za-z0-9_.]+)/g)) {
+        if (tok[1]) {
+          code = Number(tok[1]);
+        } else if (tok[2]) {
+          const g = tok[2];
+          let ch: string | undefined = PDF_GLYPH_NAME_TO_CHAR[g];
+          if (!ch && g.length === 1) ch = g;
+          else if (!ch && /^uni([0-9A-Fa-f]{4})$/.test(g)) {
+            ch = String.fromCharCode(parseInt(g.slice(3), 16));
+          }
+          if (ch) map.set(code, ch);
+          code++;
+        }
+      }
+    }
+    if (map.size > 0 || isType0) {
+      return { map, twoByte: isType0 };
+    }
+    return null;
+  };
+
+  const fontCodecCache = new Map<number, PdfFontCodec | null>();
+  const getFontCodec = (objNum: number): PdfFontCodec | null => {
+    if (!fontCodecCache.has(objNum)) {
+      fontCodecCache.set(objNum, parseFontCodec(objNum));
+    }
+    return fontCodecCache.get(objNum) || null;
+  };
+
+  const resolvePageResources = (pageDict: string, depth: number = 0): string => {
+    if (depth > 6 || !pageDict) return '';
+    const resRef = pageDict.match(/\/Resources\s+(\d+)\s+\d+\s+R/);
+    if (resRef && objBodies.has(Number(resRef[1]))) {
+      return objBodies.get(Number(resRef[1])) || '';
+    }
+    const inlineRes = extractPdfBalancedDict(pageDict, '/Resources');
+    if (inlineRes) return inlineRes;
+    const parentRef = pageDict.match(/\/Parent\s+(\d+)\s+\d+\s+R/);
+    if (parentRef && objBodies.has(Number(parentRef[1]))) {
+      return resolvePageResources(objBodies.get(Number(parentRef[1])) || '', depth + 1);
+    }
+    return '';
+  };
+
+  const extractFontMapFromResources = (resStr: string): Map<string, PdfFontCodec> => {
+    const fMap = new Map<string, PdfFontCodec>();
+    if (!resStr) return fMap;
+    const fontRef = resStr.match(/\/Font\s+(\d+)\s+\d+\s+R/);
+    const fontBlock =
+      fontRef && objBodies.has(Number(fontRef[1]))
+        ? objBodies.get(Number(fontRef[1])) || ''
+        : extractPdfBalancedDict(resStr, '/Font');
+    for (const fm of fontBlock.matchAll(/\/([A-Za-z0-9_.+-]+)\s+(\d+)\s+\d+\s+R/g)) {
+      const codec = getFontCodec(Number(fm[2]));
+      if (codec) fMap.set(fm[1], codec);
+    }
+    return fMap;
+  };
+
+  const pages: Array<{ contentObjs: number[]; fMap: Map<string, PdfFontCodec> }> = [];
+  let maxPagesCountField = 0;
+  for (const [, dict] of objBodies) {
+    if (/\/Type\s*\/Page\b(?!s)/.test(dict)) {
+      const resStr = resolvePageResources(dict);
+      const fMap = extractFontMapFromResources(resStr);
+      const contentObjs: number[] = [];
+      const cArr = dict.match(/\/Contents\s*\[([\s\S]*?)\]/);
+      if (cArr) {
+        for (const rm of cArr[1].matchAll(/(\d+)\s+\d+\s+R/g)) {
+          contentObjs.push(Number(rm[1]));
+        }
+      } else {
+        const cSingle = dict.match(/\/Contents\s+(\d+)\s+\d+\s+R/);
+        if (cSingle) contentObjs.push(Number(cSingle[1]));
+      }
+      pages.push({ contentObjs, fMap });
+    } else if (/\/Type\s*\/Pages\b/.test(dict)) {
+      const cm = dict.match(/\/Count\s+(\d+)/);
+      if (cm) maxPagesCountField = Math.max(maxPagesCountField, Number(cm[1]));
+    }
+  }
+
+  const globalFallbackFontMap = new Map<string, PdfFontCodec>();
+  for (const [, dict] of objBodies) {
+    if (!dict.includes('/Font')) continue;
+    for (const [k, v] of extractFontMapFromResources(dict)) {
+      if (!globalFallbackFontMap.has(k)) globalFallbackFontMap.set(k, v);
+    }
+  }
+
+  const decodePdfBytes = (bytes: number[], codec: PdfFontCodec | null): string => {
+    if (bytes.length >= 2 && bytes[0] === 0xfe && bytes[1] === 0xff) {
+      let s = '';
+      for (let i = 2; i + 1 < bytes.length; i += 2) {
+        s += String.fromCharCode((bytes[i] << 8) | bytes[i + 1]);
+      }
+      return s;
+    }
+    if (codec && codec.twoByte && bytes.length % 2 === 0) {
+      let out = '';
+      for (let i = 0; i < bytes.length; i += 2) {
+        const code = (bytes[i] << 8) | bytes[i + 1];
+        const mapped = codec.map.get(code);
+        if (mapped !== undefined) {
+          out += mapped;
+        } else if (bytes[i] === 0 && bytes[i + 1] >= 32) {
+          out += PDF_WIN_ANSI_80_9F[bytes[i + 1]] ?? String.fromCharCode(bytes[i + 1]);
+        }
+      }
+      return out;
+    }
+    const cmap1 = codec ? codec.map : undefined;
+    return bytes
+      .map((b) => cmap1?.get(b) ?? PDF_WIN_ANSI_80_9F[b] ?? (b >= 32 ? String.fromCharCode(b) : ' '))
+      .join('');
+  };
+
+  const renderContentStreams = (
+    contentObjIds: number[],
+    fMap: Map<string, PdfFontCodec>
+  ): string => {
+    let activeCodec: PdfFontCodec | null = null;
+    const lines: string[] = [];
+
+    for (const cObj of contentObjIds) {
+      const dec = decodedStreams.get(cObj);
+      if (!dec || !dec.includes('BT') || cmapByObj.has(cObj)) continue;
+      const toks = tokenizePdfContentStream(dec);
+      let inTextObj = false;
+      let inArr = false;
+      let arrItems: PdfToken[] = [];
+      let strArg: PdfToken | null = null;
+      let pendingName: string | null = null;
+      const numStack: number[] = [];
+      let cur = '';
+
+      const flushBlock = () => {
+        const cleaned = cur
+          .split('\n')
+          .map((l) => l.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]+/g, '').replace(/[ \t]+/g, ' ').trim())
+          .filter(Boolean)
+          .join('\n');
+        if (cleaned) lines.push(cleaned);
+        cur = '';
+      };
+
+      for (const t of toks) {
+        if (t.type === 'name') {
+          pendingName = t.value;
+          continue;
+        }
+        if (t.type === '[') {
+          inArr = true;
+          arrItems = [];
+          continue;
+        }
+        if (t.type === ']') {
+          inArr = false;
+          continue;
+        }
+        if (inArr) {
+          arrItems.push(t);
+          continue;
+        }
+        if (t.type === 'num') {
+          numStack.push(t.value);
+          if (numStack.length > 8) numStack.shift();
+          continue;
+        }
+        if (t.type === 'str') {
+          strArg = t;
+          continue;
+        }
+        if (t.type === 'op') {
+          const op = t.value;
+          if (op === 'Tf' && pendingName) {
+            activeCodec = fMap.get(pendingName) || globalFallbackFontMap.get(pendingName) || null;
+          } else if (op === 'BT') {
+            inTextObj = true;
+            cur = '';
+          } else if (op === 'ET') {
+            if (inTextObj) flushBlock();
+            inTextObj = false;
+          } else if (inTextObj) {
+            if (op === 'TJ') {
+              for (const it of arrItems) {
+                if (it.type === 'str') {
+                  cur += decodePdfBytes(it.bytes, activeCodec);
+                } else if (it.type === 'num' && it.value <= -220 && !cur.endsWith(' ') && !cur.endsWith('\n')) {
+                  cur += ' ';
+                }
+              }
+              arrItems = [];
+            } else if (op === 'Tj' || op === "'" || op === '"') {
+              if ((op === "'" || op === '"') && cur && !cur.endsWith('\n')) cur += '\n';
+              if (strArg && strArg.type === 'str') {
+                cur += decodePdfBytes(strArg.bytes, activeCodec);
+              }
+              strArg = null;
+            } else if (op === 'T*') {
+              if (cur && !cur.endsWith('\n')) cur += '\n';
+            } else if (op === 'Td' || op === 'TD') {
+              const dy = numStack.length >= 1 ? numStack[numStack.length - 1] : 0;
+              const dx = numStack.length >= 2 ? numStack[numStack.length - 2] : 0;
+              if (Math.abs(dy) > 1.5) {
+                if (cur && !cur.endsWith('\n')) cur += '\n';
+              } else if (dx > 6 && cur && !cur.endsWith(' ') && !cur.endsWith('\n')) {
+                cur += ' ';
+              }
+            }
+          }
+          pendingName = null;
+          numStack.length = 0;
+          strArg = null;
+          if (op !== 'TJ') arrItems = [];
+        }
+      }
+      if (inTextObj && cur) flushBlock();
+    }
+    return lines.join('\n');
+  };
+
+  const renderedPages: string[] = [];
+  if (pages.length > 0) {
+    const limit = Math.min(pages.length, maxPages);
+    for (let idx = 0; idx < limit; idx++) {
+      const pageTxt = renderContentStreams(pages[idx].contentObjs, pages[idx].fMap);
+      if (pageTxt) {
+        renderedPages.push(`[Page ${idx + 1}]\n${pageTxt}`);
+      }
+    }
+  } else if (orderedStreamObjs.length > 0) {
+    const fallbackTxt = renderContentStreams(orderedStreamObjs, globalFallbackFontMap);
+    if (fallbackTxt) {
+      renderedPages.push(`[Page 1]\n${fallbackTxt}`);
+    }
+  }
+
+  const pageCount = pages.length > 0 ? pages.length : maxPagesCountField || (renderedPages.length > 0 ? 1 : 0);
+  const fullText = renderedPages.join('\n\n').replace(/\n{3,}/g, '\n\n').trim();
+  const extractedChars = fullText.length;
+  const truncated = fullText.length > maxChars || pages.length > maxPages;
+  const text =
+    fullText.length > maxChars
+      ? `${fullText.slice(0, maxChars).replace(/\s+\S*$/, '').trimEnd()}\n…`
+      : fullText;
+
+  return {
+    sha256,
+    byteLength,
+    pageCount,
+    extractedChars,
+    truncated,
+    isScannedImageOnly: extractedChars === 0,
+    text,
+  };
+}
+
+export async function hydratePdfPreviewsCacheForSources(options: {
+  sources: Array<{ id?: string; resource?: string; url?: string; mime_type?: string }>;
+  cacheFilePath: string;
+  fetchImpl?: typeof globalThis.fetch;
+  timeoutMs?: number;
+  maxPdfBytes?: number;
+  maxCharsPerPdf?: number;
+}): Promise<Record<string, PdfVerificationPreview>> {
+  const cachePath = path.resolve(options.cacheFilePath);
+  let cache: Record<string, PdfVerificationPreview> = {};
+  if (fs.existsSync(cachePath)) {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(cachePath, 'utf-8'));
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        cache = parsed as Record<string, PdfVerificationPreview>;
+      }
+    } catch {
+      cache = {};
+    }
+  }
+
+  const fetchFn = options.fetchImpl ?? globalThis.fetch;
+  if (typeof fetchFn !== 'function') return cache;
+  const timeoutMs = Math.max(1000, options.timeoutMs ?? 10000);
+  const maxPdfBytes = Math.max(65536, options.maxPdfBytes ?? 24 * 1024 * 1024);
+  const maxCharsPerPdf = Math.max(1024, options.maxCharsPerPdf ?? 16000);
+
+  const pendingUrls: string[] = [];
+  const seenUrls = new Set<string>();
+  for (const src of options.sources || []) {
+    if (!src || typeof src !== 'object') continue;
+    const rawUrl = String((src as any).resource || (src as any).url || '').trim();
+    if (!/^https?:\/\//i.test(rawUrl)) continue;
+    const probeUrl = rawUrl.split('#')[0];
+    const normMime = normalizeHttpMimeType(src.mime_type) || inferSourceMimeTypeFromUrl(probeUrl);
+    const isPdf = normMime === 'application/pdf' || /\.pdf(?:$|[?])/i.test(probeUrl);
+    if (!isPdf) continue;
+    const canonUrl = normalizeCanonicalSourceUrl(probeUrl);
+    if (cache[probeUrl] || (canonUrl && cache[canonUrl])) continue;
+    if (seenUrls.has(probeUrl)) continue;
+    seenUrls.add(probeUrl);
+    pendingUrls.push(probeUrl);
+  }
+
+  if (pendingUrls.length === 0) return cache;
+
+  let cursor = 0;
+  let dirty = false;
+  const workers = Array.from({ length: Math.min(3, pendingUrls.length) }, async () => {
+    while (true) {
+      const idx = cursor++;
+      if (idx >= pendingUrls.length) break;
+      const targetUrl = pendingUrls[idx];
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      try {
+        const res = await fetchFn(targetUrl, {
+          method: 'GET',
+          redirect: 'follow',
+          headers: {
+            'User-Agent':
+              'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+            Accept: 'application/pdf,*/*;q=0.8',
+          },
+          signal: controller.signal,
+        });
+        if (!res.ok) {
+          await res.body?.cancel().catch(() => {});
+          continue;
+        }
+        const clHeader = Number(res.headers.get('content-length') || '0');
+        if (Number.isFinite(clHeader) && clHeader > maxPdfBytes) {
+          await res.body?.cancel().catch(() => {});
+          continue;
+        }
+        const chunks: Uint8Array[] = [];
+        let total = 0;
+        let exceeded = false;
+        if (res.body && typeof res.body.getReader === 'function') {
+          const reader = res.body.getReader();
+          try {
+            while (true) {
+              const { done, value } = await reader.read();
+              if (done || !value) break;
+              total += value.byteLength;
+              if (total > maxPdfBytes) {
+                exceeded = true;
+                break;
+              }
+              chunks.push(value);
+            }
+          } finally {
+            if (exceeded) await reader.cancel().catch(() => {});
+          }
+        } else {
+          const ab = await res.arrayBuffer();
+          if (ab.byteLength <= maxPdfBytes) {
+            chunks.push(new Uint8Array(ab));
+            total = ab.byteLength;
+          } else {
+            exceeded = true;
+          }
+        }
+        if (exceeded || total < 8) continue;
+        const buf = Buffer.concat(chunks.map((c) => Buffer.from(c)));
+        if (!buf.subarray(0, 1024).toString('latin1').includes('%PDF-')) continue;
+        const preview = extractPdfVerificationPreview(buf, { maxChars: maxCharsPerPdf });
+        cache[targetUrl] = preview;
+        const canon = normalizeCanonicalSourceUrl(targetUrl);
+        if (canon && canon !== targetUrl) {
+          cache[canon] = preview;
+        }
+        dirty = true;
+      } catch {
+        // Non-fatal: skip unreachable or timed-out PDF preview hydration
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+  });
+  await Promise.all(workers);
+
+  if (dirty) {
+    try {
+      fs.mkdirSync(path.dirname(cachePath), { recursive: true });
+      fs.writeFileSync(cachePath, JSON.stringify(cache, null, 2), 'utf-8');
+    } catch {
+      // Non-fatal cache write failure
+    }
+  }
+
+  return cache;
+}
+
+export async function hydrateWorkspacePdfPreviews(
+  workspaceRoot: string = './workspace',
+  runId?: string,
+  options?: { fetchImpl?: typeof globalThis.fetch; timeoutMs?: number }
+): Promise<void> {
+  const wsDir = path.resolve(workspaceRoot);
+  const runsDir = path.join(wsDir, 'runs');
+  const candidateRunDirs: string[] = [];
+
+  if (runId && fs.existsSync(runId) && fs.statSync(runId).isDirectory()) {
+    candidateRunDirs.push(path.resolve(runId));
+  } else if (runId && fs.existsSync(path.join(runsDir, runId))) {
+    candidateRunDirs.push(path.join(runsDir, runId));
+  } else if (fs.existsSync(runsDir)) {
+    for (const entry of fs.readdirSync(runsDir, { withFileTypes: true })) {
+      if (entry.isDirectory() && entry.name !== '_dry_run') {
+        candidateRunDirs.push(path.join(runsDir, entry.name));
+      }
+    }
+  }
+
+  for (const rDir of candidateRunDirs) {
+    const s1Out = path.join(rDir, 'stages', '01_research', 'output');
+    const summaryPath = path.join(s1Out, 'research_summary.md');
+    if (!fs.existsSync(summaryPath)) continue;
+    try {
+      const parsed = parseOkfDocument(fs.readFileSync(summaryPath, 'utf-8'));
+      const sources = Array.isArray(parsed.frontmatter.sources) ? parsed.frontmatter.sources : [];
+      if (sources.length === 0) continue;
+      await hydratePdfPreviewsCacheForSources({
+        sources,
+        cacheFilePath: path.join(s1Out, 'pdf_previews.json'),
+        ...(options?.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
+        ...(options?.timeoutMs ? { timeoutMs: options.timeoutMs } : {}),
+      });
+    } catch {
+      // Non-fatal: continue hydrating remaining runs
+    }
+  }
 }
