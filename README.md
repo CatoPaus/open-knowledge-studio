@@ -20,6 +20,21 @@ flowchart LR
 
 ---
 
+## Live Public Showcases (Self-Contained `A2UI v1.0` + `OKF v0.3`)
+
+Explore four end-to-end knowledge studios generated autonomously from this template (zero hand-edited content, `100%` live-verified primary sources, text-free `16:9` illustrations, locked studio voice narration, interactive `FlowDiagram` ASTs, and zero-dependency ISO 32000-1 PDF source verification):
+
+| Domain & Locale | Live Interactive Studio (`A2UI v1.0`) | Live Provenance Graph (`OKF v0.3`) | Source Repository & Primary Registries |
+| :--- | :--- | :--- | :--- |
+| **Northern Lights CO₂ Terminal Øygarden** (`nb-NO` · Industrial CCS & STEM) | [🚀 Open Live Studio](https://catopaus.github.io/northern-lights-co2-terminal-oygarden/) | [🕸️ Knowledge Graph](https://catopaus.github.io/northern-lights-co2-terminal-oygarden/viz.html) | [`CatoPaus/northern-lights-co2-terminal-oygarden`](https://github.com/CatoPaus/northern-lights-co2-terminal-oygarden) — Lovdata, Brreg, Kartverket LiDAR, Havtil, Miljødirektoratet (`41` sources, `15.3 min` dual-voice audio) |
+| **Bryggen in Bergen — UNESCO World Heritage** (`nb-NO` · Cultural Heritage Law) | [🚀 Open Live Studio](https://catopaus.github.io/bryggen-bergen-kulturminne/) | [🕸️ Knowledge Graph](https://catopaus.github.io/bryggen-bergen-kulturminne/viz.html) | [`CatoPaus/bryggen-bergen-kulturminne`](https://github.com/CatoPaus/bryggen-bergen-kulturminne) — Lovdata (*Kulturminneloven*), Brreg, Kartverket LiDAR, Riksantikvaren (`52` sources, `18.0 min` studio audio) |
+| **EU AI Act Open-Source & GPAI Guide** (`en-US` · Supra-National Software Law) | [🚀 Open Live Studio](https://catopaus.github.io/eu-ai-act-oss-guide/) | [🕸️ Knowledge Graph](https://catopaus.github.io/eu-ai-act-oss-guide/viz.html) | [`CatoPaus/eu-ai-act-oss-guide`](https://github.com/CatoPaus/eu-ai-act-oss-guide) — EUR-Lex (`Regulation (EU) 2024/1689` & `2026/1744`), European Commission `C(2025) 5045`, OSI `OSAID 1.0` (`19` sources, `13.7 min` dual-voice audio) |
+| **Yosemite Valley Visitor & Backcountry Safety** (`en-US` · Federal Wilderness Safety) | [🚀 Open Live Studio](https://catopaus.github.io/yosemite-valley-safety/) | [🕸️ Knowledge Graph](https://catopaus.github.io/yosemite-valley-safety/viz.html) | [`CatoPaus/yosemite-valley-safety`](https://github.com/CatoPaus/yosemite-valley-safety) — `36 CFR`, NPS Superintendent's Compendium, USGS Pohono Gage, CDC, NWS (`54` sources, `10.5 min` dual-voice audio) |
+
+> **1-Click GitHub Pages Deployment Built In:** Every repository created from this template includes [`.github/workflows/pages.yml`](./.github/workflows/pages.yml). Once you push a completed run (`workspace/bundle/a2ui.html`) and set **Settings → Pages → Build and deployment → Source: GitHub Actions**, GitHub automatically serves your self-contained Studio at `/` (and Provenance Graph at `/viz.html`) with **zero duplicate megabytes in Git**.
+
+---
+
 ## Core Philosophy & Vision
 
 This setup is a **filesystem-first, human-in-the-loop intelligence and production workbench** built on the **Interpretable Context Methodology (ICM)** rather than a black-box multi-agent framework:

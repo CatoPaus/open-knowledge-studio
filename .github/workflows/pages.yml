@@ -1,0 +1,75 @@
+name: Deploy OKS Studio to GitHub Pages
+
+on:
+  push:
+    branches: ["main"]
+    paths:
+      - "workspace/bundle/a2ui.html"
+      - "workspace/bundle/viz.html"
+      - ".github/workflows/pages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
+
+jobs:
+  check-bundle:
+    runs-on: ubuntu-latest
+    outputs:
+      has_studio: ${{ steps.probe.outputs.has_studio }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Check for compiled A2UI Studio bundle
+        id: probe
+        run: |
+          if [ -f "workspace/bundle/a2ui.html" ]; then
+            echo "has_studio=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_studio=false" >> "$GITHUB_OUTPUT"
+            echo "Skipping Pages deployment (uninitialized template repository without workspace/bundle/a2ui.html)."
+          fi
+
+  deploy:
+    needs: check-bundle
+    if: needs.check-bundle.outputs.has_studio == 'true'
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Stage self-contained A2UI Studio & OKF Knowledge Graph
+        run: |
+          mkdir -p _site/bundle
+          touch _site/.nojekyll
+          cp workspace/bundle/a2ui.html _site/index.html
+          cp workspace/bundle/a2ui.html _site/a2ui.html
+          if [ -f "workspace/bundle/viz.html" ]; then
+            cp workspace/bundle/viz.html _site/viz.html
+          fi
+          for item in index.md log.md research references; do
+            if [ -e "workspace/bundle/$item" ]; then
+              cp -r "workspace/bundle/$item" "_site/bundle/$item"
+            fi
+          done
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: "_site"
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
