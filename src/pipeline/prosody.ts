@@ -390,8 +390,8 @@ export function prepareTextForStudioTts(
     // Convert bold topic lead-ins with trailing colon (**Heading:** or **Heading**:) into crisp sentence pauses
     .replace(/\*\*\s*([^*\r\n]*?\S):\s*\*\*[ \t]*/g, '$1. ')
     .replace(/\*\*\s*([^*\r\n]*?\S)\s*\*\*:[ \t]*/g, '$1. ')
-    // Strip Markdown list bullets, inline code backticks, and remaining bold/italic wrappers
-    .replace(/^\s*(?:[-*+]|\d+[.)])\s+/gm, '')
+    // Strip Markdown list bullets (preserving line-initial ordinal dates like `25. august 2025`), inline code backticks, and remaining bold/italic wrappers
+    .replace(/^\s*(?:[-*+]|\d+\)|\d+\.(?!\s+\p{Ll}))\s+/gmu, '')
     .replace(/`([^`]+)`/g, '$1')
     .replace(/\*\*\*\s*([^*\r\n]+?)\s*\*\*\*/g, (_m, inner: string) => inner.trim())
     .replace(/\*\*\s*([^*\r\n]+?)\s*\*\*/g, (_m, inner: string) => inner.trim())
@@ -410,6 +410,17 @@ export function prepareTextForStudioTts(
       // so neural TTS spells out the initialism (`G-P-A-I`) instead of coining a pseudo-word (`"non-G-pass"`).
       .replace(
         /(?<![\p{L}\p{N}_-])(non|pre|post|sub|anti|cross|multi|inter|intra|co)-([\p{Lu}]{3,6})(?![\p{L}\p{N}_-])/gu,
+        '$1 $2'
+      )
+      // Separate Titlecase proper-noun + single-letter or numbered phase/stage designator + hyphenated lowercase noun compounds
+      // (`Oseberg A-plattformen` -> `Oseberg A plattformen`, `Fase 2-skipene` -> `Fase 2 skipene`)
+      // while preserving statutory section numerals (`to A-fire`), measure adjectives (`12-tommers`), and word-initial prefixes (`E-post`).
+      .replace(
+        /(?<=\b\p{Lu}\p{Ll}{1,24}[ \t]+)(\p{Lu})-([\p{Ll}]{3,})(?![\p{L}\p{N}_-])/gu,
+        '$1 $2'
+      )
+      .replace(
+        /\b((?:fase|phase|trinn|steg|stage|del|part|modul|module|kai|jetty|type|klasse|nivå)[ \t]+\d{1,2})-([\p{Ll}]{3,})(?![\p{L}\p{N}_-])/giu,
         '$1 $2'
       );
 
@@ -969,6 +980,16 @@ export function prepareTextForStudioTts(
   // for comma-decimal BCP-47 locales before `%`, abbreviation, and unit verbalization (ISO 80000-1 §7.3.2 & ISO 2145).
   s = normalizeLocaleDecimalSeparators(s, targetTag, p, uiLocale);
 
+  // Expand unary minus before signed temperatures, percentages, and physical/industrial units
+  // (`-26 °C` -> `minus 26 °C` -> `minus tjueseks grader celsius`) without touching hyphenated ranges or codes
+  if (typeof p.minus === 'string' && p.minus.trim()) {
+    const minusWord = p.minus.trim();
+    s = s.replace(
+      /(?<=^|[\s([{"«“:=])[-−](\d+(?:[.,]\d+)?)(?=\s*(?:%|°[CF]\b|(?:barg|bar|km|m|cm|mm|kg|g|kW|MW|GW|kWh|MWh|GWh|dB)\b))/gu,
+      (_m, num: string) => `${minusWord} ${num}`
+    );
+  }
+
   // Expand percentages, inequalities, and temperatures
   s = s
     .replace(/(\d+(?:[.,]\d+)?)\s*%/g, (_m, n) => `${n} ${p.percent}`)
@@ -1004,9 +1025,17 @@ export function prepareTextForStudioTts(
   for (const [abbr, expansion] of abbrEntries) {
     const escaped = abbr.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const leadBoundary = /^[\p{L}\p{N}]/u.test(abbr) ? '(?<![\\p{L}\\p{N}])' : '';
-    const re = new RegExp(`${leadBoundary}${escaped}(?=\\s|$|[),;:!?\\]])`, 'giu');
+    const re = new RegExp(`${leadBoundary}${escaped}(?=\\s|$|[/),;:!?\\]])`, 'giu');
     const preserveLineFinalDot = abbr.endsWith('.') && !/[.!?]$/.test(expansion);
+    const isBareStParliamentaryCollision =
+      /^st\.$/i.test(abbr.trim()) && /storting/i.test(expansion);
     s = s.replace(re, (match, offset: number, fullStr: string) => {
+      if (isBareStParliamentaryCollision) {
+        const prev = fullStr.slice(Math.max(0, offset - 10), offset);
+        if (/\bmeld\.\s*$/i.test(prev)) {
+          return 'til Stortinget';
+        }
+      }
       if (preserveLineFinalDot) {
         const after = fullStr.slice(offset + match.length);
         if (/^[ \t]*(?:$|\r?\n)/.test(after)) {
@@ -1087,11 +1116,96 @@ export function prepareTextForStudioTts(
     );
   }
 
-  // Expand physical units following numeric quantities
+  // Expand physical & industrial STEM units following numeric quantities
+  const derivedKmPlural =
+    String(p.kmPerS || '')
+      .trim()
+      .split(/\s+/)[0] || 'kilometers';
+  const formatKmWord = (n: string): string =>
+    n === '1' && targetBase === 'en' ? derivedKmPlural.replace(/s$/i, '') : derivedKmPlural;
+  const formatPowerOrEnergyUnit = (rawUnit: string | undefined, fallback: string, n: string): string => {
+    const base = String(rawUnit || fallback).trim();
+    if (!base || n === '1') return base || fallback;
+    if (targetBase === 'en' && !/s$/i.test(base)) return `${base}s`;
+    if ((targetBase === 'nb' || targetBase === 'nn' || targetBase === 'no' || targetBase === 'da') && /time$/i.test(base)) {
+      return `${base}r`;
+    }
+    return base;
+  };
+  const formatMillionMagnitude = (n: string): string => {
+    const baseM = String(p.magnitudes?.M || 'million').trim();
+    if (n === '1') return baseM;
+    if ((targetBase === 'nb' || targetBase === 'nn' || targetBase === 'no' || targetBase === 'da') && /^million$/i.test(baseM)) {
+      return `${baseM}er`;
+    }
+    if (targetBase === 'sv' && /^miljon$/i.test(baseM)) return `${baseM}er`;
+    if (targetBase === 'de' && /^million$/i.test(baseM)) return `${baseM}en`;
+    return baseM;
+  };
+  const formatTonUnit = (n: string): string => {
+    const baseT = String(p.unitSlashes?.t || 'metric ton').trim();
+    if (n !== '1' && targetBase === 'en' && !/s$/i.test(baseT)) return `${baseT}s`;
+    return baseT;
+  };
+  const yearUnitWord = String(p.unitSlashes?.yr || p.unitSlashes?.year || 'year').trim();
+  const thousandMagWord = String(p.magnitudes?.K || 'thousand').trim();
+  const perUnitWord = String(p.per || 'per').trim();
+  const bargSuffix =
+    targetBase === 'nb' || targetBase === 'nn' || targetBase === 'no' || targetBase === 'da'
+      ? 'bar overtrykk'
+      : targetBase === 'sv'
+        ? 'bar övertryck'
+        : targetBase === 'de'
+          ? 'Bar Überdruck'
+          : 'bar gauge';
+
   s = s
+    .replace(
+      /(\b\d+(?:[.,]\d+)?)\s*Mt\s*CO(?:₂|2)\s*\/\s*(?:år|yr|year|a)\b/gu,
+      (_m, n: string) =>
+        `${n} ${formatMillionMagnitude(n)} ${formatTonUnit(n)} CO₂ ${perUnitWord} ${yearUnitWord}`
+    )
+    .replace(
+      /(\b\d+(?:[.,]\d+)?)\s*Mt\s*\/\s*(?:år|yr|year|a)\b/gu,
+      (_m, n: string) =>
+        `${n} ${formatMillionMagnitude(n)} ${formatTonUnit(n)} ${perUnitWord} ${yearUnitWord}`
+    )
+    .replace(
+      /(\b\d+(?:[.,]\d+)?)\s*kt\s*(CO(?:₂|2))?\s*\/\s*(?:år|yr|year|a)\b/gu,
+      (_m, n: string, co2?: string) =>
+        `${n} ${thousandMagWord} ${formatTonUnit(n)}${co2 ? ' CO₂' : ''} ${perUnitWord} ${yearUnitWord}`
+    )
+    .replace(
+      /(\b\d+(?:[.,]\d+)?)\s+Mt(?=[.,;:!?)\]\s]|$)(?!\s*\/)/g,
+      (_m, n: string) => `${n} ${formatMillionMagnitude(n)} ${formatTonUnit(n)}`
+    )
+    .replace(
+      /(\b\d+(?:[.,]\d+)?)\s*barg(?=[.,;:!?)\]\s]|$)/g,
+      (_m, n: string) => `${n} ${bargSuffix}`
+    )
+    .replace(
+      /(\b\d+(?:[.,]\d+)?)\s*MWh(?=[.,;:!?)\]\s]|$)(?!\s*\/)/g,
+      (_m, n: string) => `${n} ${formatPowerOrEnergyUnit(p.unitSlashes?.mwh, 'megawatt-hour', n)}`
+    )
+    .replace(
+      /(\b\d+(?:[.,]\d+)?)\s*kWh(?=[.,;:!?)\]\s]|$)(?!\s*\/)/g,
+      (_m, n: string) => `${n} ${formatPowerOrEnergyUnit(p.unitSlashes?.kwh, 'kilowatt-hour', n)}`
+    )
+    .replace(
+      /(\b\d+(?:[.,]\d+)?)\s*MW(?=[.,;:!?)\]\s]|$)(?!\s*\/)/g,
+      (_m, n: string) => `${n} ${formatPowerOrEnergyUnit(p.unitSlashes?.mw, 'megawatt', n)}`
+    )
+    .replace(
+      /(\b\d+(?:[.,]\d+)?)\s*kW(?=[.,;:!?)\]\s]|$)(?!\s*\/)/g,
+      (_m, n: string) => `${n} ${formatPowerOrEnergyUnit(p.unitSlashes?.kw, 'kilowatt', n)}`
+    )
     .replace(
       /(\b\d+(?:[.,]\d+)?)\s*dB(?:\(A\))?(?![A-Za-z0-9])/g,
       (_m, n) => `${n} ${p.decibels}`
+    )
+    .replace(
+      /(\b\d+(?:[.,]\d+)?)\s*km(?:²|\^2)(?![A-Za-z0-9])/g,
+      (_m, n) => `${n} ${p.squareKilometers}`
     )
     .replace(
       /(\b\d+(?:[.,]\d+)?)\s*m(?:²|\^2)(?![A-Za-z0-9])/g,
@@ -1100,6 +1214,10 @@ export function prepareTextForStudioTts(
     .replace(
       /(\b\d+(?:[.,]\d+)?)\s*m(?:³|\^3)(?![A-Za-z0-9])/g,
       (_m, n) => `${n} ${p.cubicMeters}`
+    )
+    .replace(
+      /(\b\d+(?:[.,]\d+)?)\s+km(?=[.,;:!?)\]\s]|$)(?!\s*\/)/g,
+      (_m, n) => `${n} ${formatKmWord(n)}`
     )
     .replace(
       /(\b\d+(?:[.,]\d+)?)\s+kg(?=[.,;:!?)\]\s]|$)(?!\s*\/)/g,
@@ -1260,6 +1378,63 @@ export function prepareTextForStudioTts(
 
       return resolveCardinal(digits) || match;
     });
+
+    // Verbalize 4-digit 2000..2099 calendar years (`2028.` -> `to tusen og tjueåtte.`) when a full
+    // Layer 3 cardinal + thousand-magnitude pack is active (`cardinals["2"]`, `cardinals["20"]`, `magnitudes["K"]`).
+    // Prevents neural TTS EOS frame starvation on utterance-final years (where 4 ASCII digits expand to 7 syllables),
+    // century dropping (`29. oktober 2025` -> `"tjuefem"`), and intra-year register mixing (`"tjue åtteogtyve"`).
+    const rawThousandWord = String(p.magnitudes?.K || '').trim();
+    if (
+      cardinalsMap['2'] &&
+      cardinalsMap['20'] &&
+      rawThousandWord &&
+      /^[\p{L}-]+$/u.test(rawThousandWord) &&
+      rawThousandWord.toLowerCase() !== 'thousand'
+    ) {
+      const twoThousandPrefix = `${cardinalsMap['2']} ${rawThousandWord}`;
+      const yearHundredJoiner =
+        typeof p.cardinalHundredJoiner === 'string' && p.cardinalHundredJoiner.length > 0
+          ? p.cardinalHundredJoiner
+          : ' ';
+      s = s.replace(/\b(20\d{2})\b/g, (match, digits: string, offset: number, fullStr: string) => {
+        const prevChar = offset > 0 ? fullStr[offset - 1] : '';
+        const nextIdx = offset + digits.length;
+        const nextChar = nextIdx < fullStr.length ? fullStr[nextIdx] : '';
+        if (prevChar && /[\p{L}\p{N}.,:/\-–—§#$€£¥+±≤≥≈<>^_]/u.test(prevChar)) {
+          return match;
+        }
+        if (nextChar && /[\p{L}\p{N}:/\-–—%_²³°]/u.test(nextChar)) {
+          return match;
+        }
+        if ((nextChar === '.' || nextChar === ',') && /^\d/.test(fullStr.slice(nextIdx + 1))) {
+          return match;
+        }
+        const beforeSlice = fullStr.slice(Math.max(0, offset - 16), offset);
+        const afterSlice = fullStr.slice(nextIdx);
+        if (/\d[\s\u00A0\u202F]+$/.test(beforeSlice) || /^[\s\u00A0\u202F]+\d/.test(afterSlice)) {
+          return match;
+        }
+        const nextWordMatch = afterSlice.match(/^[ \t]+([\p{L}$€£¥]{1,18})\b/u);
+        if (nextWordMatch) {
+          const nw = nextWordMatch[1];
+          if (
+            /^[A-Z]{3}$/.test(nw) ||
+            unitAndCurrencyFollowers.has(nw.toLowerCase()) ||
+            /^(?:kroner|kr|euro|eur|nok|usd|tonn|tons?|tonnes?|meter|meters|kilometer|kilometers|megawatt|kilowatt|bar|ansatte|personer|besøkende)$/iu.test(
+              nw
+            )
+          ) {
+            return match;
+          }
+        }
+        const rem = Number(digits) - 2000;
+        if (rem === 0) return twoThousandPrefix;
+        if (rem === 1 && !p.cardinalOneInvariant) return match;
+        const remWord = resolveCardinal(String(rem));
+        if (!remWord) return match;
+        return `${twoThousandPrefix}${yearHundredJoiner}${remWord}`;
+      });
+    }
   }
 
   return s

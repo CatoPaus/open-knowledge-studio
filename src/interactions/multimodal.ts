@@ -4,8 +4,8 @@ import * as path from 'path';
 
 import { GEMINI_FLASH_TTS_MODEL, GEMINI_NANO_BANANA_MODEL, INTERACTIONS_API_REVISION, INTERACTIONS_API_URL, VOICES_API_URL, resolveOksModelStack } from './env.js';
 import { type InteractionUsageTelemetry, executeWithRetryAndFallback, getApiKey, isRetryableError } from './client.js';
-import { type DecisionQuestionSpec, evaluateDecisions } from './decisions.js';
-import { detectAbruptWavSpeechCutoff, detectMediaMimeAndExtension, extractNormalizedMono16PcmFromWav, parseWavMetadata, wrapPcm16InWavHeader } from './media.js';
+import { type DecisionContentBlock, type DecisionQuestionSpec, evaluateDecisions } from './decisions.js';
+import { detectAbruptWavSpeechCutoff, detectMediaMimeAndExtension, extractNormalizedMono16PcmFromWav, parseWavMetadata, sliceWavTailSeconds, wrapPcm16InWavHeader } from './media.js';
 
 export interface NanoBananaImageRequestOptions {
   promptText: string;
@@ -1396,9 +1396,9 @@ export async function generateFlashTtsAudioInteraction(
   if (hasMultiSpeakerCustomVoice || hasOversizedMultiTurn) {
     const targetRate = options.sampleRate || 24000;
     // Leaf segments already carry `DEFAULT_WAV_TRAILING_SILENCE_MS` (180 ms) trailing silence;
-    // add +100 ms extra on speaker transitions (280 ms total) and +0 ms on same-speaker continuations.
-    const sameSpeakerPauseBytes = Buffer.alloc(0);
-    const switchSpeakerPauseBytes = Buffer.alloc(Math.round(targetRate * 0.1) * 2, 0);
+    // add +140 ms extra on speaker transitions (320 ms total) and +100 ms on same-speaker continuations (280 ms paragraph breath).
+    const sameSpeakerPauseBytes = Buffer.alloc(Math.round(targetRate * 0.1) * 2, 0);
+    const switchSpeakerPauseBytes = Buffer.alloc(Math.round(targetRate * 0.14) * 2, 0);
     const expandedSegments: Array<{ voice: string; text: string; style?: string }> = [];
 
     for (const turn of validTurns) {
@@ -1878,22 +1878,53 @@ export async function generateFlashTtsAudioInteraction(
     }
 
     try {
+      const tailWav =
+        candidate.mimeType === 'audio/wav'
+          ? sliceWavTailSeconds(candidate.audioBuffer, 4.5)
+          : candidate.audioBuffer;
+      const hasZoomedTailClip = tailWav !== candidate.audioBuffer;
+      const qaInputParts: DecisionContentBlock[] = hasZoomedTailClip
+        ? [
+            {
+              type: 'text',
+              text: 'Audio Clip 1 — Full synthesized speech segment (evaluate overall fluency, vocal timbre, and absence of unscripted speech):',
+            },
+            {
+              type: 'audio',
+              mime_type: candidate.mimeType,
+              data: candidate.audioBuffer.toString('base64'),
+            },
+            {
+              type: 'text',
+              text: 'Audio Clip 2 — Zoomed final 4.5 seconds right up to EOF (verify specifically that every syllable of the closing phrase and final word finishes completely before EOF without mid-word/mid-plosive truncation):',
+            },
+            {
+              type: 'audio',
+              mime_type: candidate.mimeType,
+              data: tailWav.toString('base64'),
+            },
+            {
+              type: 'text',
+              text: qaSpec.contextText,
+            },
+          ]
+        : [
+            {
+              type: 'audio',
+              mime_type: candidate.mimeType,
+              data: candidate.audioBuffer.toString('base64'),
+            },
+            {
+              type: 'text',
+              text: qaSpec.contextText,
+            },
+          ];
       const qaBatch = await evaluateDecisions({
         workspaceRoot: options.audioQa.workspaceRoot,
         stageDir: options.audioQa.stageDir,
         checkpoint: qaAttempt === 0 ? checkpointBase : `${checkpointBase}_retry${qaAttempt}`,
         allowGenerativeFallback: false,
-        input: [
-          {
-            type: 'audio',
-            mime_type: candidate.mimeType,
-            data: candidate.audioBuffer.toString('base64'),
-          },
-          {
-            type: 'text',
-            text: qaSpec.contextText,
-          },
-        ],
+        input: qaInputParts,
         questions: qaSpec.questions,
       });
       qaDecisionTokens += qaBatch.usage.totalTokens;

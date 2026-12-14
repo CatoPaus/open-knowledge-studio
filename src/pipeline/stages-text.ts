@@ -125,7 +125,7 @@ export function extractAttestedDottedAbbreviations(
   const seen = new Set<string>();
   const out: string[] = [];
   const re =
-    /(?<![\p{L}\p{N}./_-])(?:[\p{L}]{1,4}\.(?:[\p{L}]{1,4}\.)+|[\p{Ll}]{2,6}\.(?=[),;:\]`]|\s+[\p{Ll}\p{N}(§«"'“`])|\p{Lu}[\p{Ll}]{1,3}\.(?=\s+(?:\p{N}|§)))/gu;
+    /(?<![\p{L}\p{N}./_-])(?:(?:\p{Lu}[\p{Ll}]{1,5}\.[ \t]+)+\p{Lu}[\p{Ll}]{1,5}\.(?=\s+(?:\p{N}|§))|[\p{L}]{1,4}\.(?:[\p{L}]{1,4}\.)+|[\p{Ll}]{2,6}\.(?=[/),;:\]`]|\s+(?:[\p{Ll}\p{N}(§«"'“`]|[A-Z]{2,5}\b))|\p{Lu}[\p{Ll}]{1,4}\.(?=\s+(?:\p{N}|§)))/gu;
   for (const m of stripped.matchAll(re)) {
     const token = m[0].trim();
     const key = token.toLocaleLowerCase();
