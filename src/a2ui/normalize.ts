@@ -572,22 +572,28 @@ export function parseMermaidFlowchartSpec(rawCode: string): NormalizedA2uiFlowDi
       }
       if (bracketDepth === 0) {
         const rest = stmt.slice(i);
-        const bi = rest.match(/^<--\s+([^|\-\n]+?)\s+-->/);
+        const bi = rest.match(/^<--(?:\s*("[^"|\n]+")\s*|\s+([^|\-\n]+?)\s+)-->/);
         if (bi) {
-          out += `<-->|${bi[1].trim()}|`;
+          out += `<-->|${(bi[1] || bi[2]).trim()}|`;
           i += bi[0].length;
           continue;
         }
-        const dir = rest.match(/^--\s+([^|\-\n]+?)\s+-->/);
+        const dir = rest.match(/^--(?:\s*("[^"|\n]+")\s*|\s+([^|\-\n]+?)\s+)-->/);
         if (dir) {
-          out += `-->|${dir[1].trim()}|`;
+          out += `-->|${(dir[1] || dir[2]).trim()}|`;
           i += dir[0].length;
           continue;
         }
-        const dot = rest.match(/^-\.\s+([^|\n]+?)\s+\.->/);
+        const dot = rest.match(/^-\.(?:\s*("[^"|\n]+")\s*|\s+([^|\n]+?)\s+)\.->/);
         if (dot) {
-          out += `-.->|${dot[1].trim()}|`;
+          out += `-.->|${(dot[1] || dot[2]).trim()}|`;
           i += dot[0].length;
+          continue;
+        }
+        const thick = rest.match(/^==(?:\s*("[^"|\n]+")\s*|\s+([^|=\n]+?)\s+)==>/);
+        if (thick) {
+          out += `==>|${(thick[1] || thick[2]).trim()}|`;
+          i += thick[0].length;
           continue;
         }
       }

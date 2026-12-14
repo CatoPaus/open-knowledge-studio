@@ -5148,27 +5148,27 @@
       }
       if (bracketDepth === 0) {
         const rest = stmt.slice(i);
-        const biInline = rest.match(/^<--\s+([^|\-\n]+?)\s+-->/);
+        const biInline = rest.match(/^<--(?:\s*("[^"|\n]+")\s*|\s+([^|\-\n]+?)\s+)-->/);
         if (biInline) {
-          out += "<-->|" + biInline[1].trim() + "|";
+          out += "<-->|" + (biInline[1] || biInline[2]).trim() + "|";
           i += biInline[0].length;
           continue;
         }
-        const dirInline = rest.match(/^--\s+([^|\-\n]+?)\s+-->/);
+        const dirInline = rest.match(/^--(?:\s*("[^"|\n]+")\s*|\s+([^|\-\n]+?)\s+)-->/);
         if (dirInline) {
-          out += "-->|" + dirInline[1].trim() + "|";
+          out += "-->|" + (dirInline[1] || dirInline[2]).trim() + "|";
           i += dirInline[0].length;
           continue;
         }
-        const dotInline = rest.match(/^-\.\s+([^|\n]+?)\s+\.->/);
+        const dotInline = rest.match(/^-\.(?:\s*("[^"|\n]+")\s*|\s+([^|\n]+?)\s+)\.->/);
         if (dotInline) {
-          out += "-.->|" + dotInline[1].trim() + "|";
+          out += "-.->|" + (dotInline[1] || dotInline[2]).trim() + "|";
           i += dotInline[0].length;
           continue;
         }
-        const thickInline = rest.match(/^==\s+([^|=\n]+?)\s+==>/);
+        const thickInline = rest.match(/^==(?:\s*("[^"|\n]+")\s*|\s+([^|=\n]+?)\s+)==>/);
         if (thickInline) {
-          out += "==>|" + thickInline[1].trim() + "|";
+          out += "==>|" + (thickInline[1] || thickInline[2]).trim() + "|";
           i += thickInline[0].length;
           continue;
         }

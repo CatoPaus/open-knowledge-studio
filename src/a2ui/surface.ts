@@ -2214,18 +2214,6 @@ ${A2UI_STUDIO_JS}
   if (shouldMirrorBundle) {
     fs.mkdirSync(bundleRoot, { recursive: true });
     bundleHtmlPath = path.join(bundleRoot, 'a2ui.html');
-    const bundleHtml = renderA2uiHtmlDocument(
-      surfaceLang,
-      stage2Norm.title,
-      workspaceLocale,
-      {
-        ...clientPayload,
-        mediaBaseMode: 'bundle',
-        hostRunId: '',
-        mediaUrisByRun: {},
-      }
-    );
-    fs.writeFileSync(bundleHtmlPath, bundleHtml, 'utf-8');
     try {
       const vizResult = generateBundleVisualization(bundleRoot);
       bundleVizPath = vizResult.outputPath;
@@ -2414,8 +2402,16 @@ ${A2UI_STUDIO_JS}
   }
 
   const resolvedArtifactDir = (options.artifactDir || process.env.AGY_ARTIFACT_DIR || '').trim();
+  const shouldCompactArtifactMedia =
+    (options.compressArtifactMedia !== undefined
+      ? options.compressArtifactMedia
+      : !process.argv.includes('--test')) && isFfmpegAvailableForArtifactCompaction();
+  const shouldEmbedBundleMedia = Boolean(
+    shouldMirrorBundle && bundleHtmlPath && shouldCompactArtifactMedia
+  );
   let artifactHtmlContent: string | undefined;
-  if (resolvedArtifactDir) {
+  const artifactMediaUrisByRun: Record<string, Record<string, string>> = {};
+  if (resolvedArtifactDir || shouldEmbedBundleMedia) {
     const maxArtifactAudioBytes =
       typeof options.maxArtifactAudioBytes === 'number' &&
       Number.isFinite(options.maxArtifactAudioBytes) &&
@@ -2428,11 +2424,6 @@ ${A2UI_STUDIO_JS}
       options.targetArtifactHtmlBytes >= 2 * 1024 * 1024
         ? options.targetArtifactHtmlBytes
         : DEFAULT_TARGET_ARTIFACT_HTML_BYTES;
-    const shouldCompactArtifactMedia =
-      (options.compressArtifactMedia !== undefined
-        ? options.compressArtifactMedia
-        : !process.argv.includes('--test')) && isFfmpegAvailableForArtifactCompaction();
-    const artifactMediaUrisByRun: Record<string, Record<string, string>> = {};
     const allRunKeys = Array.from(runDiscoveredMedia.keys());
     const prioritizedRunKeys = [
       ...(runDiscoveredMedia.has(activeRunKey) ? [activeRunKey] : []),
@@ -2572,17 +2563,34 @@ ${A2UI_STUDIO_JS}
       }
     }
 
-    artifactHtmlContent = renderA2uiHtmlDocument(
+    if (resolvedArtifactDir) {
+      artifactHtmlContent = renderA2uiHtmlDocument(
+        surfaceLang,
+        stage2Norm.title,
+        workspaceLocale,
+        {
+          ...clientPayload,
+          mediaBaseMode: 'artifact',
+          hostRunId: activeRunKey,
+          mediaUrisByRun: artifactMediaUrisByRun,
+        }
+      );
+    }
+  }
+
+  if (shouldMirrorBundle && bundleHtmlPath) {
+    const bundleHtml = renderA2uiHtmlDocument(
       surfaceLang,
       stage2Norm.title,
       workspaceLocale,
       {
         ...clientPayload,
-        mediaBaseMode: 'artifact',
-        hostRunId: activeRunKey,
-        mediaUrisByRun: artifactMediaUrisByRun,
+        mediaBaseMode: 'bundle',
+        hostRunId: '',
+        mediaUrisByRun: shouldEmbedBundleMedia ? artifactMediaUrisByRun : {},
       }
     );
+    fs.writeFileSync(bundleHtmlPath, bundleHtml, 'utf-8');
   }
 
   const artifactSynced = syncA2uiToArtifactDir({

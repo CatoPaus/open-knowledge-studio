@@ -16204,6 +16204,7 @@ export async function runIcmSelfTests(): Promise<{ passed: number }> {
                   'mrd.': 'milliarder',
                   'mill.': 'millioner',
                 },
+                divisions: ['kapittel', 'del', 'vedlegg'],
               },
             });
 
@@ -16245,6 +16246,49 @@ export async function runIcmSelfTests(): Promise<{ passed: number }> {
                 p9ajExtracted.includes('mill.') &&
                 p9ajExtracted.includes('gnr.'),
               `P9.aj verbalizes 2000..2099 years, STEM/CCS units (MtCO₂/år, barg, -26 °C, MW, MWh, km, km²), slash-joined gnr./bnr., line-initial ordinal dates, and multi-word Meld. St. / mrd. / mill. abbreviations (out=${JSON.stringify(p9ajOut)}, extracted=${JSON.stringify(p9ajExtracted)})`
+            );
+
+            // Phase P9.ak: Tight quoted Mermaid inline edge labels (`-. "Fjernstyring".->`, `--"Flow"-->`, `=="Power"==>`),
+            // third-party `?ref=<domain>` / `hc_location` tracking parameter stripping,
+            // and Norwegian `2026-kroner`, cadastral `241/180`, registry `AVD RONG`, and Roman `kapittel VIII` / `kulturkriterium (iii)` prosody
+            const { parseMermaidFlowchartSpec } = await import('../a2ui/normalize.js');
+            const { stripTrackingQueryParameters } = await import('../okf/provenance.js');
+            const tightMermaid = parseMermaidFlowchartSpec(
+              [
+                'flowchart LR',
+                '  A["Kai 1 (Jetty 1)"] --"Flytende CO2"--> C["Prosess"]',
+                '  D["Sture kontrollrom (Equinor TSP)"] -. "Fjernstyring".-> C',
+                '  E["Oseberg A"] =="Kraft og fiber"==> C',
+              ].join('\n')
+            );
+            const cleanedRefDomain = stripTrackingQueryParameters(
+              'https://www.nps.gov/yose/getinvolved/sar_jobs.htm?ref=kycuong.com&hc_location=ufi'
+            );
+            const preservedGitRef = stripTrackingQueryParameters(
+              'https://api.example.org/repos/oks/contents/SPEC.md?ref=main'
+            );
+            const p9akProsody = prepareTextForStudioTts(
+              'NORTHERN LIGHTS JV DA AVD RONG på parcellene 241/180, 241/237 i 2026-kroner etter kapittel VIII og kulturkriterium (iii).',
+              p9ajNbLocale,
+              'nb-NO'
+            );
+            const tmNodes = tightMermaid?.nodes || [];
+            const tmEdges = tightMermaid?.edges || [];
+            assert(
+              tmNodes.length === 4 &&
+                tmEdges.length === 3 &&
+                tmNodes.some((n) => n.id === 'D') &&
+                tmEdges.some((e) => e.from === 'D' && e.to === 'C' && e.label === 'Fjernstyring' && e.dashed) &&
+                tmEdges.some((e) => e.from === 'A' && e.to === 'C' && e.label === 'Flytende CO2') &&
+                tmEdges.some((e) => e.from === 'E' && e.to === 'C' && e.label === 'Kraft og fiber') &&
+                cleanedRefDomain === 'https://www.nps.gov/yose/getinvolved/sar_jobs.htm' &&
+                preservedGitRef === 'https://api.example.org/repos/oks/contents/SPEC.md?ref=main' &&
+                p9akProsody.includes('NORTHERN LIGHTS JV DA avdeling RONG') &&
+                p9akProsody.includes('parcellene 241, 180, 241, 237') &&
+                p9akProsody.includes('i to tusen og tjueseks kroner') &&
+                p9akProsody.includes('kapittel åtte') &&
+                p9akProsody.includes('kulturkriterium tre'),
+              `P9.ak parses tight quoted Mermaid inline edges, strips ?ref=<domain> while keeping ?ref=main, and expands AVD / parcel slashes / 2026-kroner / Roman division-criterion numerals (mermaid=${JSON.stringify(tightMermaid)}, refClean=${cleanedRefDomain}, prosody=${JSON.stringify(p9akProsody)})`
             );
           }
         }

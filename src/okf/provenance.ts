@@ -262,6 +262,35 @@ export function isDynamicClockEchoLastModified(
   return Math.abs(lmMs - referenceNowMs) <= 5_000;
 }
 
+/**
+ * Strips known marketing/affiliate/social tracking query parameters (`utm_*`, `fbclid`, `gclid`,
+ * `msclkid`, `mc_cid`, `mc_eid`, `hc_location`, `yclid`, `_ga`, `_gl`, and third-party domain
+ * `?ref=<domain>` tags such as `?ref=kycuong.com`) while preserving functional query parameters
+ * (including Git/API `?ref=main` or `?ref=v1.0` non-domain values).
+ */
+export function stripTrackingQueryParameters(rawUrl: string): string {
+  const s = String(rawUrl || '').trim();
+  if (!s || !s.includes('?')) return s;
+  try {
+    const u = new URL(s);
+    let mutated = false;
+    for (const [k, v] of Array.from(u.searchParams.entries())) {
+      if (
+        /^(?:utm_|fbclid$|gclid$|msclkid$|mc_cid$|mc_eid$|hc_location$|yclid$|_ga$|_gl$)/i.test(
+          k
+        ) ||
+        (/^ref$/i.test(k) && /^[a-z0-9-]+(?:\.[a-z0-9-]+)+\/?$/i.test(String(v || '').trim()))
+      ) {
+        u.searchParams.delete(k);
+        mutated = true;
+      }
+    }
+    return mutated ? u.toString() : s;
+  } catch {
+    return s;
+  }
+}
+
 // Helper function to extract the destination URL (and opportunistic Last-Modified / document metadata) from Vertex AI Search grounding 302 redirects.
 // Uses `redirect: 'manual'` first so we read Google's `Location` header directly in ~100ms without failing or timing out when a third-party destination server is unreachable.
 export async function resolveRedirect(
@@ -475,10 +504,10 @@ export async function resolveRedirect(
       let destMime: string | undefined;
       let destCsp: string | undefined;
       let destDeadStatus: number | undefined;
-      let finalLocation = location;
-      if (!isLowSignalGroundingUrl(location)) {
+      let finalLocation = stripTrackingQueryParameters(location);
+      if (!isLowSignalGroundingUrl(finalLocation)) {
         try {
-          let destRes = await globalThis.fetch(location, {
+          let destRes = await globalThis.fetch(finalLocation, {
             method: 'GET',
             redirect: 'follow',
             signal: AbortSignal.timeout(2500),
@@ -490,7 +519,7 @@ export async function resolveRedirect(
           if (destRes?.status === 404 || destRes?.status === 410) {
             await destRes?.body?.cancel().catch(() => {});
             try {
-              destRes = await globalThis.fetch(location, {
+              destRes = await globalThis.fetch(finalLocation, {
                 method: 'GET',
                 redirect: 'follow',
                 signal: AbortSignal.timeout(2000),
@@ -501,7 +530,7 @@ export async function resolveRedirect(
             }
           }
           if (destRes?.url && /^https?:\/\//i.test(destRes.url)) {
-            finalLocation = destRes.url;
+            finalLocation = stripTrackingQueryParameters(destRes.url);
           }
           destDeadStatus = extractDeadHttpStatus(destRes);
           if (!lastModified && isNonErrorStatus(destRes)) {
@@ -550,7 +579,7 @@ export async function resolveRedirect(
     if (!lastModified && directMeta.docModified) {
       lastModified = directMeta.docModified;
     }
-    const directUrl = manualRes.url || url;
+    const directUrl = stripTrackingQueryParameters(manualRes.url || url);
     const directMime =
       directMeta.mimeType ||
       (isNonErrorStatus(manualRes)
@@ -594,7 +623,7 @@ export async function resolveRedirect(
     });
     let lastModified = extractReliableHttpLastModified(followRes);
     const followDeadStatus = extractDeadHttpStatus(followRes);
-    const followUrl = followRes.url || url;
+    const followUrl = stripTrackingQueryParameters(followRes.url || url);
     const followMeta = await inspectResponseMetadata(
       followRes,
       followUrl,
@@ -707,8 +736,13 @@ export function normalizeCanonicalSourceUrl(rawUrl?: string): string {
     } else {
       u.hash = '';
     }
-    for (const k of Array.from(u.searchParams.keys())) {
-      if (/^(?:utm_|fbclid$|gclid$)/i.test(k)) {
+    for (const [k, v] of Array.from(u.searchParams.entries())) {
+      if (
+        /^(?:utm_|fbclid$|gclid$|msclkid$|mc_cid$|mc_eid$|hc_location$|yclid$|_ga$|_gl$)/i.test(
+          k
+        ) ||
+        (/^ref$/i.test(k) && /^[a-z0-9-]+(?:\.[a-z0-9-]+)+\/?$/i.test(String(v || '').trim()))
+      ) {
         u.searchParams.delete(k);
       }
     }

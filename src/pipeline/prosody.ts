@@ -1116,6 +1116,61 @@ export function prepareTextForStudioTts(
     );
   }
 
+  // Expand Norwegian registry all-caps dotless `AVD` (`NORTHERN LIGHTS JV DA AVD RONG` -> `... avdeling RONG`)
+  if (targetBase === 'nb' || targetBase === 'nn' || targetBase === 'no') {
+    s = s.replace(/\bAVD\b(?=[ \t]+\p{Lu}{2,})/gu, 'avdeling');
+  }
+
+  // Convert bare numeric cadastral parcel lists (`parcellene 241/180, 241/237 og 241/257` or `gårdsnummer eller bruksnummer 241/194`)
+  // into prosodic comma pauses (`241, 180`) only when directly governed by a cadastral lead noun (preserving `har 60/72 svar` ratios).
+  s = s.replace(
+    /(\b(?:(?:gårdsnummer|gnr\.?)[ \t]*(?:\/|,|[ \t]+(?:eller|og))[ \t]*(?:bruksnummer|bnr\.?)|parsell(?:er|ene|en)?|parcell(?:er|ene|en)?|matrikkelnummer)\b[ \t:]*)(\d{1,5}\/\d{1,5}(?:(?:[ \t]*,[ \t]*|[ \t]+(?:og|eller|and|or)[ \t]+)\d{1,5}\/\d{1,5})*)(?![/.\d-])/giu,
+    (_m, lead: string, list: string) => `${lead}${list.replace(/(\d{1,5})\/(\d{1,5})/g, '$1, $2')}`
+  );
+
+  // Verbalize Roman numeral division/criterion numbers (`kapittel VIII` -> `kapittel åtte`, `kulturkriterium (iii)` -> `kulturkriterium tre`)
+  // when a full non-inflecting Layer 3 cardinal pack is active
+  if (canVerbalizeProseCardinals) {
+    const romanMap: Record<string, string> = {
+      i: '1',
+      ii: '2',
+      iii: '3',
+      iv: '4',
+      v: '5',
+      vi: '6',
+      vii: '7',
+      viii: '8',
+      ix: '9',
+      x: '10',
+      xi: '11',
+      xii: '12',
+    };
+    s = s.replace(
+      /(\b[\p{L}-]*(?:kriteri\w*|criteri\w*))[ \t]+\((i|ii|iii|iv|v|vi|vii|viii|ix|x)\)/giu,
+      (full, noun: string, rom: string) => {
+        const num = romanMap[rom.toLowerCase()];
+        if (!num || (num === '1' && !p.cardinalOneInvariant)) return full;
+        const word = resolveCardinal(num);
+        return word ? `${noun} ${word}` : full;
+      }
+    );
+    const divNouns = (p.divisions || [])
+      .map((d) => String(d || '').trim())
+      .filter((d) => /^[\p{L}-]{3,}$/u.test(d))
+      .map((d) => d.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+    if (divNouns.length > 0 && targetBase !== 'en') {
+      const divRe = new RegExp(
+        `\\b(${divNouns.join('|')})[ \\t]+(XII|XI|IX|VIII|VII|VI|IV|X|V|III|II)\\b`,
+        'giu'
+      );
+      s = s.replace(divRe, (full, divWord: string, rom: string) => {
+        const num = romanMap[rom.toLowerCase()];
+        const word = num ? resolveCardinal(num) : null;
+        return word ? `${divWord} ${word}` : full;
+      });
+    }
+  }
+
   // Expand physical & industrial STEM units following numeric quantities
   const derivedKmPlural =
     String(p.kmPerS || '')
@@ -1396,6 +1451,17 @@ export function prepareTextForStudioTts(
         typeof p.cardinalHundredJoiner === 'string' && p.cardinalHundredJoiner.length > 0
           ? p.cardinalHundredJoiner
           : ' ';
+      // First verbalize hyphen-suffixed calendar-year noun compounds (`i 2026-kroner` -> `i to tusen og tjueseks kroner`, `2025-nivå` -> `to tusen og tjuefem nivå`)
+      s = s.replace(
+        /(?<![\p{L}\p{N}.,:/\-–—§#$€£¥_])\b(20\d{2})-([\p{Ll}]{3,})\b/gu,
+        (full, digits: string, noun: string) => {
+          const rem = Number(digits) - 2000;
+          if (rem === 0) return `${twoThousandPrefix} ${noun}`;
+          if (rem === 1 && !p.cardinalOneInvariant) return full;
+          const remWord = resolveCardinal(String(rem));
+          return remWord ? `${twoThousandPrefix}${yearHundredJoiner}${remWord} ${noun}` : full;
+        }
+      );
       s = s.replace(/\b(20\d{2})\b/g, (match, digits: string, offset: number, fullStr: string) => {
         const prevChar = offset > 0 ? fullStr[offset - 1] : '';
         const nextIdx = offset + digits.length;
