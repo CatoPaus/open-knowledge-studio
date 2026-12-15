@@ -6,7 +6,7 @@ import { hydrateWorkspacePdfPreviews, inferSourceMimeTypeFromUrl, normalizeCanon
 import { generateBundleVisualization } from './viz/index.js';
 import { closeActiveA2uiPingPongListener, generateA2uiSurface, openFileInSystemBrowser, startA2uiPingPongListener } from './a2ui/index.js';
 import { checkOkfBundleDrift, checkUpstreamSpecs, formatIcmPipelineStatus, formatIcmWorkspaceValidation, formatOkfBundleDrift, formatOkfBundleInventory, getIcmPipelineStatus, getOkfBundleInventory, validateIcmWorkspace } from './ops/index.js';
-import { ingestCorpusToOkfBundle, resolveStage1PublicGapsFlow, runStage1Flow, runStage2Flow, runStage3Flow, runStage4Flow, verifyOkfConcept } from './pipeline/index.js';
+import { type OpenMediaProviderId, harvestOpenLicensedMedia, ingestCorpusToOkfBundle, resolveStage1PublicGapsFlow, runStage1Flow, runStage2Flow, runStage3Flow, runStage4Flow, verifyOkfConcept } from './pipeline/index.js';
 
 export * from './interactions/index.js';
 export * from './okf/index.js';
@@ -34,6 +34,7 @@ if (
   process.argv.includes('--check-drift') ||
   process.argv.includes('--inventory') ||
   process.argv.includes('--ingest') ||
+  process.argv.includes('--open-media') ||
   process.argv.includes('--cli') ||
   process.argv.includes('--stage1') ||
   process.argv.includes('--stage2') ||
@@ -206,6 +207,104 @@ if (
         );
         for (const p of report.referencePathsWritten) {
           console.log(`  -> ${p}`);
+        }
+      }
+      return;
+    }
+
+    if (process.argv.includes('--open-media')) {
+      const omIdx = process.argv.indexOf('--open-media');
+      const tail = process.argv.slice(omIdx + 1);
+      const readFlag = (flag: string): string | undefined => {
+        const idx = tail.indexOf(flag);
+        return idx !== -1 && idx + 1 < tail.length && !tail[idx + 1].startsWith('--')
+          ? tail[idx + 1]
+          : undefined;
+      };
+      const valuedFlags = new Set([
+        '--workspace',
+        '--run',
+        '--slot',
+        '--providers',
+        '--max',
+        '--lat',
+        '--lon',
+        '--map-span',
+        '--wms-url',
+        '--wms-license',
+        '--wms-author',
+        '--wms-title',
+        '--wms-source-url',
+      ]);
+      let queryArg: string | undefined;
+      for (let i = 0; i < tail.length; i++) {
+        if (valuedFlags.has(tail[i])) {
+          i++;
+          continue;
+        }
+        if (tail[i].startsWith('--')) continue;
+        queryArg = tail[i];
+        break;
+      }
+      const rawSlot = readFlag('--slot');
+      const rawProviders = readFlag('--providers');
+      const rawMax = readFlag('--max');
+      const rawLat = readFlag('--lat');
+      const rawLon = readFlag('--lon');
+      const rawSpan = readFlag('--map-span');
+      const validProviderSet = new Set<OpenMediaProviderId>(['commons', 'openverse', 'wms']);
+      const parsedProviders = rawProviders
+        ? (rawProviders
+            .split(',')
+            .map((p) => p.trim().toLowerCase())
+            .filter((p): p is OpenMediaProviderId =>
+              validProviderSet.has(p as OpenMediaProviderId)
+            ))
+        : undefined;
+      const report = await harvestOpenLicensedMedia({
+        workspaceRoot: readFlag('--workspace'),
+        query: queryArg,
+        runId: readFlag('--run'),
+        slots:
+          rawSlot === '*'
+            ? '*'
+            : rawSlot
+              ? rawSlot
+                  .split(',')
+                  .map((s) => s.trim())
+                  .filter(Boolean)
+              : undefined,
+        providers: parsedProviders && parsedProviders.length > 0 ? parsedProviders : undefined,
+        maxAssets: rawMax ? Number(rawMax) : undefined,
+        allowShareAlike: process.argv.includes('--allow-sa'),
+        lat: rawLat !== undefined ? Number(rawLat) : undefined,
+        lon: rawLon !== undefined ? Number(rawLon) : undefined,
+        mapSpanDeg: rawSpan !== undefined ? Number(rawSpan) : undefined,
+        wmsUrl: readFlag('--wms-url'),
+        wmsLicense: readFlag('--wms-license'),
+        wmsAuthor: readFlag('--wms-author'),
+        wmsTitle: readFlag('--wms-title'),
+        wmsSourceUrl: readFlag('--wms-source-url'),
+        dryRun: process.argv.includes('--dry-run'),
+      });
+      if (process.argv.includes('--json')) {
+        console.log(JSON.stringify(report, null, 2));
+      } else if (report.dryRun) {
+        console.log(
+          `[OKS Open-Media Harvester (DRY-RUN)]: ${report.queriesExecuted.length} slot query/queries planned -> ${report.manifestPath}`
+        );
+        for (const q of report.queriesExecuted) {
+          console.log(`  [${q.slot}] query="${q.query}" providers=${q.providers.join(',')}`);
+        }
+      } else {
+        console.log(
+          `[OKS Open-Media Harvester]: Harvested ${report.harvested.length} verified open-licensed reference image(s) (${report.candidatesInspected} inspected, ${report.blockedByLicenseCount} filtered by license gate) -> ${report.manifestPath}`
+        );
+        for (const h of report.harvested) {
+          const slotLabel = h.slots === '*' ? '*' : h.slots.join(',');
+          console.log(
+            `  -> [${slotLabel}] ${h.file} (${h.license}${h.author ? ` · ${h.author}` : ''}, ${(h.bytes / 1024).toFixed(1)} KB, sha256=${h.sha256.slice(0, 12)}…)`
+          );
         }
       }
       return;

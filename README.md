@@ -370,6 +370,10 @@ Every verified span is written into `workspace/bundle/references/<slug>.md` (`ty
 ### Multimodal Stage Expansion (`cli:stage3`, `cli:stage4`, `gemini-nano-banana-3`, `gemini-3.8-flash-tts`, Open-TTS & `gemini-api` CLI)
 `src/pipeline/` and `src/interactions/` ship with pre-wired Phase 4 multimodal runners (`runStage3Flow` / `npm run cli:stage3` with `visualQa: true` `gemini-decision-1` scribble gating, and single- or semantic dual-speaker `runStage4Flow` / `npm run cli:stage4` with `/v1beta/voices` persona locking + `ttsProvider: "http"` regional Open-TTS support), Layer 3 `workspace/_config/locale.json` prosody normalization (`prepareTextForStudioTts`), magic-byte binary MIME/extension detection (`detectMediaMimeAndExtension`), and automatic A2UI v1.0 media hydration (`overview_hero_image`, `ModuleCarousel` `16:9` figures, and `SpeechPlayer` studio `<audio>` controls — keeping lossless `1K` JPEG/PNG and `24 kHz` PCM16 WAV masters untouched on disk while non-destructively compacting inline media inside `a2ui_studio.html` to `< 15 MB` via `image/webp` + `audio/mpeg` when `ffmpeg` is on `PATH`, falling back transparently to raw JPEG/WAV inlining when absent, and keeping `a2ui_surface.json` lightweight). Simply add `prompts/03_visuals.md` (`output.format: image`, `visualQa: true`) or `prompts/04_audio.md` (`output.format: audio`, using `voice` for single-speaker or `dialogueMode: "semantic"` + `primaryVoice`/`secondaryVoice` for dual-speaker studio narration) and run:
 ```bash
+# Optional (0 LLM tokens): harvest machine-verified Public Domain / CC0 / CC-BY / open WMS reference seeds
+# into workspace/assets/open_license_manifest.json with SHA-256 provenance & automatic <figcaption> credit
+npm run cli:open-media -- --run <runId>
+
 npm run cli:stage3 -- --dry-run <runId>
 npm run cli:stage3 -- <runId>
 
