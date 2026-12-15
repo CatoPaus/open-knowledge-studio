@@ -16903,7 +16903,7 @@ export async function runIcmSelfTests(): Promise<{ passed: number }> {
                   A2UI_STUDIO_CSS
                 ) &&
                 /\.a2ui-table-scroll\s*\{[^}]*overflow-x:\s*auto/.test(A2UI_STUDIO_CSS) &&
-                /\.okf-graph-detail\s+\.a2ui-flow-ranks\.dir-lr\s*\{[^}]*flex-direction:\s*column/.test(
+                /\.okf-graph-detail\s+\.a2ui-flow-ranks\.dir-lr(?:\s*,[^{]*)?\s*\{[^}]*flex-direction:\s*column/.test(
                   A2UI_STUDIO_CSS
                 ) &&
                 okfTableHtml.includes('<div class="a2ui-table-scroll">') &&
@@ -16915,6 +16915,55 @@ export async function runIcmSelfTests(): Promise<{ passed: number }> {
                 !longLrHtml.includes('dir-lr') &&
                 longLrHtml.includes('class="a2ui-flow-ranks"'),
               `P9.an enforces 1100px root measure, minmax(0, 1fr) grid columns, pipe-safe GFM table footnote tooltips (okfTd=${okfTdCount}, s2Td=${s2TdCount}), and >=5-rank LR FlowDiagram vertical auto-stacking`
+            );
+
+            // Phase P9.ao: PDF reader per-claim [Page N] alignment + Markdown/LaTeX claim cleanup, and narrow-column 4-sibling TD / 4-rank LR FlowDiagram containment
+            const fourRankLrParsed = p9anHooks.parseMermaidFlowchart(
+              'flowchart LR\n  A["Capture"] --> B["Ship"] --> C["Jetty"] --> D["Tanks"]'
+            );
+            const fourRankLrHtml = String(
+              p9anHooks.renderFlowDiagramHtml(fourRankLrParsed, [], [], false, '')
+            );
+            const mockClaimSurface = {
+              dataModel: {
+                okf: {
+                  body: [
+                    '- **Specialized $\\text{CO}_2$ carriers:** Ships operate at **`15 barg`** and **`-26 °C`**[^other-doc]. Dedicated vessels carry **`7,500 m³`** liquefied cargo across North Sea routes[^carrier-pdf].',
+                    '- Subsea injection well `31/5-A-7` operates at **`300 meters`** water depth without an offshore platform[^carrier-pdf].',
+                  ].join('\n'),
+                },
+              },
+            };
+            const extractedClaims = p9anHooks.collectCitedClaimLinesForSource(
+              mockClaimSurface,
+              'carrier-pdf'
+            ) as string[];
+            const mockPdfSample = [
+              '[Page 1]\nExecutive cover overview of carbon transport infrastructure.',
+              '[Page 3]\nDedicated vessels carry 7,500 m3 liquefied cargo across North Sea routes to the onshore terminal.',
+              '[Page 6]\nSubsea injection well 31/5-A-7 operates at 300 meters water depth without an offshore platform.',
+            ].join('\n\n');
+            const claim1Span = p9anHooks.alignClientClaimSpan(extractedClaims[0], mockPdfSample, null);
+            const claim2Span = p9anHooks.alignClientClaimSpan(extractedClaims[1], mockPdfSample, null);
+
+            assert(
+              extractedClaims.length === 2 &&
+                !extractedClaims[0].includes('15 barg') &&
+                !extractedClaims[0].includes('**') &&
+                !extractedClaims[0].includes('`') &&
+                extractedClaims[0].includes('7,500 m³') &&
+                !extractedClaims[1].includes('**') &&
+                !extractedClaims[1].includes('`') &&
+                claim1Span?.pageNumber === 3 &&
+                claim2Span?.pageNumber === 6 &&
+                fourRankLrHtml.includes('data-ranks="4"') &&
+                /\.a2ui-flow-node-card\s*\{[^}]*flex:\s*1\s+1\s+140px[^}]*min-width:\s*120px/.test(
+                  A2UI_STUDIO_CSS
+                ) &&
+                /\.okf-md-container\s+\.a2ui-flow-diagram\[data-ranks="4"\]\s+\.a2ui-flow-ranks\.dir-lr/.test(
+                  A2UI_STUDIO_CSS
+                ),
+              `P9.ao cleans Markdown/LaTeX in PDF reader claims, isolates cited sentences, aligns per-claim [Page N] badges (p1=${claim1Span?.pageNumber}, p2=${claim2Span?.pageNumber}), and constrains 4-sibling TD / 4-rank LR diagrams inside narrow OKF columns`
             );
           }
         }

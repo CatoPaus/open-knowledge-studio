@@ -1509,8 +1509,10 @@ li > .dr-cite-drawer {
   justify-content: safe center;
 }
 .a2ui-flow-node-card {
-  flex: 1 1 240px;
+  flex: 1 1 140px;
+  min-width: 120px;
   max-width: 680px;
+  overflow-wrap: anywhere;
   background: var(--surface);
   color: var(--text);
   border: 1.5px solid var(--border-strong);
@@ -1720,28 +1722,35 @@ li > .dr-cite-drawer {
   }
 }
 .okf-graph-detail .a2ui-flow-ranks,
-.okf-graph-detail .a2ui-flow-rank-row {
+.okf-graph-detail .a2ui-flow-rank-row,
+.okf-md-container .a2ui-flow-diagram[data-ranks="4"] .a2ui-flow-ranks,
+.okf-md-container .a2ui-flow-diagram[data-ranks="4"] .a2ui-flow-rank-row {
   min-width: 0;
 }
-.okf-graph-detail .a2ui-flow-ranks.dir-lr {
+.okf-graph-detail .a2ui-flow-ranks.dir-lr,
+.okf-md-container .a2ui-flow-diagram[data-ranks="4"] .a2ui-flow-ranks.dir-lr {
   flex-direction: column;
   align-items: stretch;
 }
 .okf-graph-detail .a2ui-flow-rank-row,
-.okf-graph-detail .a2ui-flow-ranks.dir-lr .a2ui-flow-rank-row {
+.okf-graph-detail .a2ui-flow-ranks.dir-lr .a2ui-flow-rank-row,
+.okf-md-container .a2ui-flow-diagram[data-ranks="4"] .a2ui-flow-ranks.dir-lr .a2ui-flow-rank-row {
   flex-direction: column;
   flex: 0 0 auto;
   min-width: 0;
   width: 100%;
 }
-.okf-graph-detail .a2ui-flow-rank-row .a2ui-flow-node-card {
+.okf-graph-detail .a2ui-flow-rank-row .a2ui-flow-node-card,
+.okf-md-container .a2ui-flow-diagram[data-ranks="4"] .a2ui-flow-ranks.dir-lr .a2ui-flow-rank-row .a2ui-flow-node-card {
   flex: 0 0 auto;
 }
 .okf-graph-detail .a2ui-flow-bridge,
-.okf-graph-detail .a2ui-flow-ranks.dir-lr > .a2ui-flow-bridge {
+.okf-graph-detail .a2ui-flow-ranks.dir-lr > .a2ui-flow-bridge,
+.okf-md-container .a2ui-flow-diagram[data-ranks="4"] .a2ui-flow-ranks.dir-lr > .a2ui-flow-bridge {
   align-self: center;
 }
-.okf-graph-detail .a2ui-flow-bridge svg {
+.okf-graph-detail .a2ui-flow-bridge svg,
+.okf-md-container .a2ui-flow-diagram[data-ranks="4"] .a2ui-flow-ranks.dir-lr > .a2ui-flow-bridge svg {
   transform: rotate(90deg);
 }
 

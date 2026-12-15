@@ -3246,6 +3246,19 @@
     };
   }
 
+  const CLIENT_SUB_SUPER_DIGITS = {
+    "\u2080": "0", "\u2081": "1", "\u2082": "2", "\u2083": "3", "\u2084": "4",
+    "\u2085": "5", "\u2086": "6", "\u2087": "7", "\u2088": "8", "\u2089": "9",
+    "\u2070": "0", "\u00B9": "1", "\u00B2": "2", "\u00B3": "3", "\u2074": "4",
+    "\u2075": "5", "\u2076": "6", "\u2077": "7", "\u2078": "8", "\u2079": "9",
+  };
+  const CLIENT_CLAIM_STOPWORDS = new Set([
+    "the", "and", "for", "that", "with", "from", "this", "are", "was", "were",
+    "have", "has", "had", "not", "but", "can", "may", "will", "all", "its",
+    "into", "than", "also", "such", "under", "over", "between", "through",
+    "which", "when", "where", "their", "there", "these", "those", "each",
+  ]);
+
   if (typeof window !== "undefined" && window.__ICM_TEST_HOOKS__) {
     window.__ICM_TEST_HOOKS__.buildPingPongTransportTargets = buildPingPongTransportTargets;
     window.__ICM_TEST_HOOKS__.formatInlineLatexAndFootnotes = formatInlineLatexAndFootnotes;
@@ -3298,6 +3311,8 @@
     window.__ICM_TEST_HOOKS__.isAllowedMediaUrl = isAllowedMediaUrl;
     window.__ICM_TEST_HOOKS__.resolveClientMediaUri = resolveClientMediaUri;
     window.__ICM_TEST_HOOKS__.processMessage = processMessage;
+    window.__ICM_TEST_HOOKS__.collectCitedClaimLinesForSource = collectCitedClaimLinesForSource;
+    window.__ICM_TEST_HOOKS__.alignClientClaimSpan = alignClientClaimSpan;
     window.__ICM_TEST_HOOKS__.surfaces = surfaces;
     return;
   }
@@ -6152,7 +6167,9 @@
     });
 
     let html =
-      '<div class="a2ui-flow-diagram" data-a2ui-component="FlowDiagram" role="region" aria-label="' +
+      '<div class="a2ui-flow-diagram" data-a2ui-component="FlowDiagram" data-ranks="' +
+      nonEmptyRows.length +
+      '" role="region" aria-label="' +
       escapeHtml(spec.title || "Flow diagram") +
       '">';
     if (spec.title) {
@@ -9775,6 +9792,18 @@
     return n + " B";
   }
 
+  function cleanPdfClaimDisplayLabel(rawSegment) {
+    const pre = String(rawSegment || "")
+      .replace(/\[\^[^\]]+\]/g, "")
+      .replace(/^[-*+>0-9.)\s|]+/, "")
+      .replace(/\|/g, " · ");
+    return cleanClientChecklistLabel(pre)
+      .replace(/^(?:·\s*)+|(?:\s*·)+$/g, "")
+      .replace(/\*\*|\x60/g, "")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
   function collectCitedClaimLinesForSource(surface, srcId) {
     if (!surface || !surface.dataModel || !srcId) return [];
     const md = String(
@@ -9788,32 +9817,32 @@
     md.split(/\r?\n/).forEach(function (line) {
       const trimmed = line.trim();
       if (!trimmed || trimmed.indexOf("[^" + srcId + "]:") === 0) return;
-      if (trimmed.indexOf(needle) !== -1) {
-        const cleaned = trimmed
-          .replace(/\[\^[^\]]+\]/g, "")
-          .replace(/^[-*+>0-9.)\s|]+/, "")
-          .replace(/\|/g, " · ")
-          .replace(/\*\*([^*]+)\*\*/g, "$1")
-          .replace(/\s+/g, " ")
-          .trim();
-        if (cleaned && out.indexOf(cleaned) === -1) out.push(cleaned);
+      if (trimmed.indexOf(needle) === -1) return;
+      const isTableRow = trimmed.charAt(0) === "|";
+      const candidateSegments = [];
+      if (!isTableRow) {
+        const sentences = trimmed.split(/(?<=[.!?])\s+(?=[\p{Lu}0-9*`\["«(])/u);
+        if (sentences.length > 1) {
+          for (let si = 0; si < sentences.length; si++) {
+            if (sentences[si].indexOf(needle) !== -1) {
+              candidateSegments.push(sentences[si]);
+            }
+          }
+        }
       }
+      if (candidateSegments.length === 0) {
+        candidateSegments.push(trimmed);
+      }
+      candidateSegments.forEach(function (seg) {
+        let cleaned = cleanPdfClaimDisplayLabel(seg);
+        if (cleaned.length < 18 && seg !== trimmed) {
+          cleaned = cleanPdfClaimDisplayLabel(trimmed);
+        }
+        if (cleaned && out.indexOf(cleaned) === -1) out.push(cleaned);
+      });
     });
     return out;
   }
-
-  const CLIENT_SUB_SUPER_DIGITS = {
-    "\u2080": "0", "\u2081": "1", "\u2082": "2", "\u2083": "3", "\u2084": "4",
-    "\u2085": "5", "\u2086": "6", "\u2087": "7", "\u2088": "8", "\u2089": "9",
-    "\u2070": "0", "\u00B9": "1", "\u00B2": "2", "\u00B3": "3", "\u2074": "4",
-    "\u2075": "5", "\u2076": "6", "\u2077": "7", "\u2078": "8", "\u2079": "9",
-  };
-  const CLIENT_CLAIM_STOPWORDS = new Set([
-    "the", "and", "for", "that", "with", "from", "this", "are", "was", "were",
-    "have", "has", "had", "not", "but", "can", "may", "will", "all", "its",
-    "into", "than", "also", "such", "under", "over", "between", "through",
-    "which", "when", "where", "their", "there", "these", "those", "each",
-  ]);
 
   function encodeClientTextFragmentPart(val) {
     const collapsed = String(val || "").replace(/\s+/g, " ").trim();
@@ -10391,18 +10420,41 @@
 
     const claims = collectCitedClaimLinesForSource(surf, srcId);
     const seedClaim = String(claimContextText || (claims.length > 0 ? claims[0] : "") || "").trim();
+    const perClaimSrcMeta =
+      srcObj && typeof srcObj === "object"
+        ? {
+            "x-span-pages": srcObj["x-span-pages"],
+            spanGrounding: srcObj.spanGrounding
+              ? { pages: srcObj.spanGrounding.pages }
+              : undefined,
+          }
+        : null;
+    const preAlignedSpans = [];
 
     if (claimsEl) {
       if (claims.length > 0) {
+        const rawPreviewText = preview && preview.text && preview.text.trim() ? preview.text : "";
         let ch =
           "<details open><summary>" +
           escapeHtml(tClient(surf, "pdfCitedClaimsHeading", { count: claims.length })) +
           '</summary><ul class="a2ui-pdf-claims-list">';
         claims.slice(0, 8).forEach(function (c, idx) {
+          let sp = rawPreviewText ? alignClientClaimSpan(c, rawPreviewText, perClaimSrcMeta) : null;
+          if (!sp && idx === 0 && rawPreviewText) {
+            sp = alignClientClaimSpan(c, rawPreviewText, srcObj);
+          }
+          preAlignedSpans.push(sp);
+          const pageChipHtml =
+            sp && sp.pageNumber
+              ? '<span class="src-chip span-grounded" style="margin-right:6px;padding:1px 6px;font-size:11px">[Page ' +
+                escapeHtml(String(sp.pageNumber)) +
+                "]</span>"
+              : "";
           ch +=
             '<li class="a2ui-pdf-claim-item" data-claim-idx="' +
             idx +
             '" title="Click to jump to grounded span in PDF text">🎯 ' +
+            pageChipHtml +
             escapeHtml(c) +
             "</li>";
         });
@@ -10416,7 +10468,10 @@
               liNodes.forEach(function (other) { other.classList.remove("active-claim"); });
               liEl.classList.add("active-claim");
               if (activePdfRawText) {
-                const sp = alignClientClaimSpan(claims[idx], activePdfRawText, srcObj);
+                const sp =
+                  preAlignedSpans[idx] ||
+                  alignClientClaimSpan(claims[idx], activePdfRawText, perClaimSrcMeta) ||
+                  alignClientClaimSpan(claims[idx], activePdfRawText, srcObj);
                 if (sp) renderPdfGroundedSpanInterval(surf, sp, rawUrl);
               }
             });
