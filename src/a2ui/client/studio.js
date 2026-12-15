@@ -4174,7 +4174,7 @@
     const num = entry.num;
     const rawUrl = String(entry.src.resource || entry.src.url || "").trim();
     const host = extractHostShortLabel(rawUrl);
-    const rawTitle = String(entry.src.title || cleanId).trim();
+    const rawTitle = String(entry.src.title || cleanId).replace(/\|/g, "·").trim();
     const tooltip = escapeHtml(
       "[" + num + "] " + rawTitle + (host ? " (" + host + ")" : "")
     );
@@ -4782,7 +4782,9 @@
       const isRej = rejectedFnSet.has(cleanId);
       if (!isRej && okfLookup && okfLookup.has(cleanId)) {
         const okfEntry = okfLookup.get(cleanId);
-        const rawTitle = String((okfEntry.src && okfEntry.src.title) || cleanId).trim();
+        const rawTitle = String((okfEntry.src && okfEntry.src.title) || cleanId)
+          .replace(/\|/g, "·")
+          .trim();
         const okfTip = escapeHtml("[" + okfEntry.num + "] " + rawTitle + " (" + cleanId + ")");
         return (
           '<sup class="fn-ref okf-num-cite"><a href="#okf-src-' +
@@ -6027,7 +6029,6 @@
     if (!spec || !Array.isArray(spec.nodes) || spec.nodes.length === 0) return "";
 
     const direction = String(spec.direction || "TD").toUpperCase();
-    const isHorizontal = direction === "LR" || direction === "RL";
     const nodes = spec.nodes;
     const edges = Array.isArray(spec.edges) ? spec.edges : [];
     const nodeById = new Map();
@@ -6112,6 +6113,8 @@
       rankRows[r].push(n);
     });
     const nonEmptyRows = rankRows.filter(function (row) { return row.length > 0; });
+    const isHorizontal =
+      (direction === "LR" || direction === "RL") && nonEmptyRows.length <= 4;
     const colPosById = new Map();
     const rowIdxById = new Map();
     nonEmptyRows.forEach(function (row, rIdx) {
@@ -6351,6 +6354,11 @@
       typeof window !== "undefined" && window.marked && typeof window.marked.parse === "function"
         ? window.marked.parse(formatted)
         : parseBuiltInMarkdown(formatted);
+    if (html.indexOf("<table") !== -1) {
+      html = html.replace(/<table\b[\s\S]*?<\/table>/gi, function (tblHtml) {
+        return '<div class="a2ui-table-scroll">' + tblHtml + "</div>";
+      });
+    }
     if (preDiagStash.length > 0) {
       html = html.replace(/(?:<p>\s*)?A2UIDIAGSTASH(\d+)END(?:\s*<\/p>)?/g, function (_m, g1) {
         return preDiagStash[Number(g1)] || "";

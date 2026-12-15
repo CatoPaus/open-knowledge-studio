@@ -16851,6 +16851,71 @@ export async function runIcmSelfTests(): Promise<{ passed: number }> {
                 p9amPromptAssembled.includes('Reference Image Guidance:'),
               `P9.am enforces open-license/first-party firewall (blocking -ND/-NC/unlicensed/style-imitation), injects code-stripped FlowDiagram topology + PDF-span physical facts into Stage 3 prompts (topo=${JSON.stringify(topoGuidance)}, facts=${JSON.stringify(slotVisualFacts)}, blocked=${p9amBlockedCount})`
             );
+
+            // Phase P9.an: A2UI Studio 1100px reading measure, minmax(0, 1fr) grid blowout prevention, pipe-title GFM table safety, and >=5-rank LR FlowDiagram auto-stacking
+            const p9anHooks: Record<string, any> = {};
+            // eslint-disable-next-line no-new-func
+            new Function('window', A2UI_STUDIO_JS)({
+              A2UI_SURFACE_PAYLOAD: {},
+              __ICM_TEST_HOOKS__: p9anHooks,
+            });
+            const pipeSources = [
+              {
+                id: 'energy-agency-ccs',
+                title: 'CCS Infrastructure Report | National Energy Agency',
+                resource: 'https://energy.example.gov/reports/ccs.pdf',
+                url: 'https://energy.example.gov/reports/ccs.pdf',
+              },
+            ];
+            const mdTableWithPipeCite = [
+              '| Phase | Capacity |',
+              '| --- | --- |',
+              '| Phase 1 | 1.5 Mtpa [^energy-agency-ccs] |',
+            ].join('\n');
+            const okfTableHtml = String(
+              p9anHooks.renderMarkdownBlock(mdTableWithPipeCite, pipeSources, [], false, false)
+            );
+            const s2TableHtml = String(
+              p9anHooks.renderMarkdownBlock(mdTableWithPipeCite, pipeSources, [], false, true)
+            );
+            const okfTdCount = (okfTableHtml.match(/<td\b/gi) || []).length;
+            const s2TdCount = (s2TableHtml.match(/<td\b/gi) || []).length;
+
+            const shortLrParsed = p9anHooks.parseMermaidFlowchart(
+              'flowchart LR\n  A["Capture"] --> B["Ship"] --> C["Terminal"]'
+            );
+            const longLrParsed = p9anHooks.parseMermaidFlowchart(
+              'flowchart LR\n  A["Capture"] --> B["Ship"] --> C["Jetty"] --> D["Tanks"] --> E["Pipeline"] --> F["Reservoir"]'
+            );
+            const shortLrHtml = String(
+              p9anHooks.renderFlowDiagramHtml(shortLrParsed, [], [], false, '')
+            );
+            const longLrHtml = String(
+              p9anHooks.renderFlowDiagramHtml(longLrParsed, [], [], false, '')
+            );
+
+            assert(
+              /\.a2ui-root-Mount\s*\{[^}]*max-width:\s*1100px/.test(A2UI_STUDIO_CSS) &&
+                /\.okf-md-container\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s+310px/.test(
+                  A2UI_STUDIO_CSS
+                ) &&
+                /\.okf-graph-split\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s+360px/.test(
+                  A2UI_STUDIO_CSS
+                ) &&
+                /\.a2ui-table-scroll\s*\{[^}]*overflow-x:\s*auto/.test(A2UI_STUDIO_CSS) &&
+                /\.okf-graph-detail\s+\.a2ui-flow-ranks\.dir-lr\s*\{[^}]*flex-direction:\s*column/.test(
+                  A2UI_STUDIO_CSS
+                ) &&
+                okfTableHtml.includes('<div class="a2ui-table-scroll">') &&
+                okfTableHtml.includes('CCS Infrastructure Report · National Energy Agency') &&
+                s2TableHtml.includes('CCS Infrastructure Report · National Energy Agency') &&
+                okfTdCount === 2 &&
+                s2TdCount === 2 &&
+                shortLrHtml.includes('a2ui-flow-ranks dir-lr') &&
+                !longLrHtml.includes('dir-lr') &&
+                longLrHtml.includes('class="a2ui-flow-ranks"'),
+              `P9.an enforces 1100px root measure, minmax(0, 1fr) grid columns, pipe-safe GFM table footnote tooltips (okfTd=${okfTdCount}, s2Td=${s2TdCount}), and >=5-rank LR FlowDiagram vertical auto-stacking`
+            );
           }
         }
       }
