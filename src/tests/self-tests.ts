@@ -17129,6 +17129,8 @@ export async function runIcmSelfTests(): Promise<{ passed: number }> {
                   workspaceRoot: ws,
                   query: 'Historic Harbor Gables',
                   slots: ['overview'],
+                  includeMaps: true,
+                  visualQa: false,
                   maxAssets: 3,
                 });
               } finally {

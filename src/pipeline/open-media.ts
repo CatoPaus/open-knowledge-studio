@@ -2,7 +2,12 @@ import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
 
-import { detectMediaMimeAndExtension } from '../interactions/index.js';
+import {
+  detectMediaMimeAndExtension,
+  evaluateDecisions,
+  getApiKey,
+  resolveOksModelStack,
+} from '../interactions/index.js';
 import { parseOkfDocument } from '../okf/index.js';
 import { resolveDownstreamRunId } from './prosody.js';
 import {
@@ -53,6 +58,8 @@ export interface HarvestOpenMediaOptions {
   providers?: OpenMediaProviderId[];
   maxAssets?: number;
   allowShareAlike?: boolean;
+  includeMaps?: boolean;
+  visualQa?: boolean;
   lat?: number;
   lon?: number;
   mapSpanDeg?: number;
@@ -85,6 +92,7 @@ export interface HarvestOpenMediaResult {
   coordinatesDetected?: { lat: number; lon: number; source: string };
   candidatesInspected: number;
   blockedByLicenseCount: number;
+  visualQaRejectedCount: number;
   harvested: HarvestedOpenMediaAsset[];
   skippedReasons: string[];
   dryRun: boolean;
@@ -513,6 +521,8 @@ function parseWikimediaPagesToCandidates(
     const w = Number(ii.thumbwidth || ii.width || 0);
     const h = Number(ii.thumbheight || ii.height || 0);
     if ((w > 0 && w < 420) || (h > 0 && h < 260)) continue;
+    // Skip tall portrait scans (typically manuscripts, book pages, or posters unsuitable for 16:9 scene conditioning)
+    if (w > 0 && h > 0 && h > w * 1.18) continue;
 
     inspected++;
     const em = ii.extmetadata || {};
@@ -655,6 +665,7 @@ async function searchOpenverseImages(
       const w = Number(item?.width || 0);
       const h = Number(item?.height || 0);
       if ((w > 0 && w < 420) || (h > 0 && h < 260)) continue;
+      if (w > 0 && h > 0 && h > w * 1.18) continue;
 
       inspected++;
       const rawLicCode = [item?.license || '', item?.license_version || '']
@@ -810,16 +821,21 @@ export async function harvestOpenLicensedMedia(
   const maxAssets = Math.max(1, Math.min(12, options.maxAssets ?? 3));
   const dryRun = Boolean(options.dryRun);
 
+  const explicitLatLon = Number.isFinite(options.lat) && Number.isFinite(options.lon);
   let coords: { lat: number; lon: number; source: string } | undefined;
-  if (Number.isFinite(options.lat) && Number.isFinite(options.lon)) {
+  if (explicitLatLon) {
     coords = { lat: Number(options.lat), lon: Number(options.lon), source: 'cli-flags' };
   } else {
     const autoCoords = extractWorkspaceGeoCoordinates(workspaceAbs);
     if (autoCoords) coords = autoCoords;
   }
 
+  const wantsWmsMaps =
+    Boolean(options.includeMaps) || Boolean(options.wmsUrl) || explicitLatLon;
   const defaultProviders: OpenMediaProviderId[] =
-    coords || options.wmsUrl ? ['wms', 'commons', 'openverse'] : ['commons', 'openverse'];
+    wantsWmsMaps && (coords || options.wmsUrl)
+      ? ['wms', 'commons', 'openverse']
+      : ['commons', 'openverse'];
   const providers =
     Array.isArray(options.providers) && options.providers.length > 0
       ? options.providers
@@ -864,6 +880,7 @@ export async function harvestOpenLicensedMedia(
       ...(coords ? { coordinatesDetected: coords } : {}),
       candidatesInspected: 0,
       blockedByLicenseCount: 0,
+      visualQaRejectedCount: 0,
       harvested: [],
       skippedReasons: [],
       dryRun: true,
@@ -891,7 +908,20 @@ export async function harvestOpenLicensedMedia(
   const skippedReasons: string[] = [];
   let candidatesInspected = 0;
   let blockedByLicenseCount = 0;
+  let visualQaRejectedCount = 0;
   let wmsConsumed = false;
+
+  let canRunVisualDecisionQa = false;
+  if (options.visualQa !== false) {
+    try {
+      const stack = resolveOksModelStack({ workspaceRoot: workspaceAbs });
+      canRunVisualDecisionQa =
+        Boolean(getApiKey()) &&
+        (stack.decisionProvider === 'google' || stack.decisionProvider === 'openai');
+    } catch {
+      canRunVisualDecisionQa = false;
+    }
+  }
 
   const perSlotQuota =
     slotQueries.length > 1 ? 1 : maxAssets;
@@ -1013,6 +1043,62 @@ export async function harvestOpenLicensedMedia(
         continue;
       }
 
+      if (canRunVisualDecisionQa && cand.provider !== 'wms') {
+        try {
+          const qaBatch = await evaluateDecisions({
+            workspaceRoot: workspaceAbs,
+            checkpoint: 'open_media_scene_suitability',
+            allowGenerativeFallback: false,
+            input: [
+              {
+                type: 'text',
+                text: `Candidate visual reference "${cand.title}" for topic "${sq.query}".`,
+              },
+              {
+                type: 'image',
+                mime_type: detected.mimeType,
+                data: imgBuf.toString('base64'),
+                resolution: 'low',
+              },
+            ],
+            questions: {
+              is_text_document_or_chart: {
+                type: 'noul',
+                instructions:
+                  'Is this image primarily a scanned text manuscript, printed page, book cover, data chart, diagram, or logo rather than a photograph or depiction of a real-world place, structure, landscape, vessel, or physical scene?',
+                trueDescription:
+                  'Scanned manuscript, handwritten or printed text page, book cover, chart, table, diagram, map full of text labels, or logo.',
+                falseDescription:
+                  'Photograph or visual depiction of a real-world physical place, architecture, coastline, landscape, facility, or object.',
+              },
+              ...(sq.query
+                ? {
+                    matches_target_subject: {
+                      type: 'noul' as const,
+                      instructions: `Does this image clearly and directly depict "${sq.query}" as its main visual subject (rather than an incidental tourist vehicle, random street traffic, crowd portrait, or unrelated nearby building)?`,
+                      trueDescription: `Clearly depicts "${sq.query}" (its distinctive architecture, landscape, infrastructure, or physical environment) as the main subject.`,
+                      falseDescription: `Mainly shows a tourist bus/train, person portrait, unrelated modern street corner, indoor sign, or off-topic object.`,
+                    },
+                  }
+                : {}),
+            },
+          });
+          const docProb = qaBatch.answers.is_text_document_or_chart?.noul ?? 0;
+          const matchProb = sq.query
+            ? (qaBatch.answers.matches_target_subject?.noul ?? 1)
+            : 1;
+          if (docProb >= 0.6 || matchProb < 0.55) {
+            visualQaRejectedCount++;
+            skippedReasons.push(
+              `${cand.title}: filtered by gemini-decision-1 (docProb=${docProb.toFixed(2)}, subjectMatch=${matchProb.toFixed(2)}).`
+            );
+            continue;
+          }
+        } catch {
+          // Non-fatal if Decision API is unreachable
+        }
+      }
+
       const sha256 = crypto.createHash('sha256').update(imgBuf).digest('hex');
       if (seenSha256.has(sha256)) {
         seenDownloadUrls.add(cand.downloadUrl);
@@ -1021,7 +1107,8 @@ export async function harvestOpenLicensedMedia(
 
       const slotPrefix = sq.slot === '*' ? 'all' : sanitizeAssetSlug(sq.slot);
       const fileSlug = sanitizeAssetSlug(cand.title);
-      const fileName = `open_${cand.provider}_${slotPrefix}_${fileSlug}_${sha256.slice(0, 8)}.${detected.ext}`;
+      const cleanExt = detected.ext.replace(/^\.+/, '') || 'jpg';
+      const fileName = `open_${cand.provider}_${slotPrefix}_${fileSlug}_${sha256.slice(0, 8)}.${cleanExt}`;
       const fullPath = path.join(assetsDir, fileName);
       fs.writeFileSync(fullPath, imgBuf);
 
@@ -1075,6 +1162,7 @@ export async function harvestOpenLicensedMedia(
     ...(coords ? { coordinatesDetected: coords } : {}),
     candidatesInspected,
     blockedByLicenseCount,
+    visualQaRejectedCount,
     harvested,
     skippedReasons,
     dryRun: false,

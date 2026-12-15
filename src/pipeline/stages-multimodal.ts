@@ -666,7 +666,7 @@ export async function runStage3Flow(input: {
     }
     if (referenceImages.length > 0) {
       extraLines.push(
-        'Reference Image Guidance: Use the attached verified open-licensed / first-party reference image strictly for physical architectural proportions, terrain geometry, and structural layout — render a clean original text-free editorial illustration without copying watermarks, logos, or embedded labels.'
+        'Reference Image Guidance: Use the attached verified open-licensed / first-party reference image strictly for physical architectural proportions, roofline silhouettes, materials, terrain geometry, and structural layout — render a clean original text-free editorial illustration and omit any painted building lettering, shopfront names, street signs, watermarks, logos, or embedded labels visible in the reference photo.'
       );
     }
 

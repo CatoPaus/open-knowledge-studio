@@ -277,6 +277,8 @@ if (
         providers: parsedProviders && parsedProviders.length > 0 ? parsedProviders : undefined,
         maxAssets: rawMax ? Number(rawMax) : undefined,
         allowShareAlike: process.argv.includes('--allow-sa'),
+        includeMaps: process.argv.includes('--include-maps'),
+        visualQa: !process.argv.includes('--no-qa'),
         lat: rawLat !== undefined ? Number(rawLat) : undefined,
         lon: rawLon !== undefined ? Number(rawLon) : undefined,
         mapSpanDeg: rawSpan !== undefined ? Number(rawSpan) : undefined,
@@ -298,7 +300,7 @@ if (
         }
       } else {
         console.log(
-          `[OKS Open-Media Harvester]: Harvested ${report.harvested.length} verified open-licensed reference image(s) (${report.candidatesInspected} inspected, ${report.blockedByLicenseCount} filtered by license gate) -> ${report.manifestPath}`
+          `[OKS Open-Media Harvester]: Harvested ${report.harvested.length} verified open-licensed reference image(s) (${report.candidatesInspected} inspected, ${report.blockedByLicenseCount} filtered by license gate${report.visualQaRejectedCount > 0 ? `, ${report.visualQaRejectedCount} text/chart scans filtered by visual QA` : ''}) -> ${report.manifestPath}`
         );
         for (const h of report.harvested) {
           const slotLabel = h.slots === '*' ? '*' : h.slots.join(',');
