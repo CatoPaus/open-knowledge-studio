@@ -299,21 +299,31 @@ export function loadVerifiedWorkspaceVisualReferences(workspacePath: string): {
  * so `gemini-nano-banana-3` receives structural/spatial reality without text-rendering triggers.
  */
 export function sanitizeVisualFactForTextFreeCanvas(raw: string): string {
-  return String(raw || '')
+  let out = String(raw || '')
     .replace(/^\[Page\s+\d+\]\s*/gim, ' ')
     .replace(/\[\^[^\]]+\]/g, ' ')
+    .replace(/\[\^[A-Za-z0-9_\-]*$/g, ' ')
     .replace(/https?:\/\/\S+/gi, ' ')
     .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
     .replace(/\([^()]{0,48}\b(?:\d{4,}|\d{3}\s+\d{3}\s+\d{3})\b[^()]*\)/g, ' ')
-    .replace(/\(\s*[§¶]+\s*\d+[A-Za-z0-9.-]*\s*\)/g, ' ')
+    .replace(/\(\s*[§¶]+\s*\d+[A-Za-z0-9.,\s–\-]*\)/g, ' ')
     .replace(/[§¶]+\s*\d+[A-Za-z0-9.-]*/g, ' ')
+    .replace(/\b\d{1,3}\.\s*°\s*[NSEWØV]\b/gi, ' ')
     .replace(/\b\d{3}\s+\d{3}\s+\d{3}\b/g, ' ')
     .replace(/\b\d{5,}\b/g, ' ')
     .replace(/\(\s*(?:[A-Z]{2,6}\s*)?\d{4}\/\d+\s*\)/g, ' ')
+    .replace(/\(\s*[,;:\-–.\s]*(?:[A-Za-z]{1,4}\.?\s+)?(?:[,;:\-–.\s]|\b\d{1,2}\b)+\s*\)/g, ' ')
     .replace(/\(\s*[,;:\-–.\s]*\)/g, ' ')
     .replace(/[*_`#]+/g, '')
+    .replace(/^[\s,;:\-–.)\]]+/, '')
     .replace(/\s+/g, ' ')
     .trim();
+  if (out.length > 215) {
+    const cut = out.slice(0, 215);
+    const spIdx = cut.lastIndexOf(' ');
+    out = (spIdx > 140 ? cut.slice(0, spIdx) : cut).replace(/[,;:\-–(\[]+$/, '').trim();
+  }
+  return out;
 }
 
 /**
@@ -369,39 +379,51 @@ export function extractSpanGroundedVisualFactsForSlot(params: {
   slotQuery: string;
   sourceCorpusTexts: string[];
   maxFacts?: number;
+  excludeKeys?: Set<string>;
 }): string[] {
-  const { slotQuery, sourceCorpusTexts, maxFacts = 4 } = params;
+  const { slotQuery, sourceCorpusTexts, maxFacts = 4, excludeKeys } = params;
   const cleanQuery = String(slotQuery || '').replace(/\s+/g, ' ').trim();
   if (!cleanQuery || sourceCorpusTexts.length === 0) return [];
 
-  const scored: Array<{ fact: string; score: number }> = [];
-  const seenKeys = new Set<string>();
+  const scored: Array<{ fact: string; key: string; score: number }> = [];
+  const seenKeys = new Set<string>(excludeKeys ? Array.from(excludeKeys) : []);
 
   for (const srcText of sourceCorpusTexts) {
     if (!srcText || srcText.length < 40) continue;
     const hit = alignSpanToSource(cleanQuery, srcText, { mode: 'claim' });
     if (!hit || hit.matchedTokenCount < 2) continue;
     const sanitized = sanitizeVisualFactForTextFreeCanvas(hit.exactText);
-    if (sanitized.length < 24 || sanitized.length > 260) continue;
+    if (sanitized.length < 28 || sanitized.length > 260) continue;
     if (/\.{4,}/.test(sanitized)) continue;
+
+    // Boost passages carrying physical dimensions, quantities, or spatial/material geometry
+    const hasPhysicalUnit =
+      /\b\d+(?:[.,]\d+)?\s*(?:m|km|cm|mm|ft|mi|yd|yards?|meters?|metres?|m2|m3|m²|m³|km²|barg|bar|Pa|MPa|MW|kW|GW|Mt|kt|t|kg|°C|°F)\b/i.test(
+        hit.exactText
+      );
+    // Reject digit-dense Table-of-Contents / map-legend number runs or all-caps entity registries
+    const bareNumberCount = (sanitized.match(/\b\d+\b/g) || []).length;
+    if (bareNumberCount >= 5 && !hasPhysicalUnit) continue;
+    if (/\b(?:\d+\s+){3,}\d+\b/.test(sanitized)) continue;
+    if (/\b[A-Z]{2,}(?:\s+[A-Z]{2,}){3,}\b/.test(sanitized)) continue;
+
     const dedupeKey = sanitized.toLowerCase().slice(0, 72);
     if (seenKeys.has(dedupeKey)) continue;
     seenKeys.add(dedupeKey);
 
-    // Boost passages carrying physical dimensions, quantities, or spatial/material geometry
-    const hasPhysicalUnit =
-      /\b\d+(?:[.,]\d+)?\s*(?:m|km|cm|mm|ft|mi|m2|m3|m²|m³|km²|barg|bar|Pa|MPa|MW|kW|GW|Mt|kt|t|kg|°C|°F)\b/i.test(
-        hit.exactText
-      );
     const score =
       hit.matchedTokenCount * 1.4 +
       hit.coverage * 4.0 +
-      (hasPhysicalUnit ? 2.5 : 0);
-    scored.push({ fact: sanitized, score });
+      (hasPhysicalUnit ? 2.8 : 0);
+    scored.push({ fact: sanitized, key: dedupeKey, score });
   }
 
   scored.sort((a, b) => b.score - a.score);
-  return scored.slice(0, maxFacts).map((s) => s.fact);
+  const chosen = scored.slice(0, maxFacts);
+  if (excludeKeys) {
+    for (const c of chosen) excludeKeys.add(c.key);
+  }
+  return chosen.map((s) => s.fact);
 }
 
 /**
@@ -506,6 +528,26 @@ export async function runStage3Flow(input: {
     }
   }
 
+  // Also include verified Stage 1 research paragraphs (split by H2/H3 section so HTML-rich runs ground each slot distinctively)
+  const stage1SummaryPath = path.join(runDir, 'stages', '01_research', 'output', 'research_summary.md');
+  if (fs.existsSync(stage1SummaryPath)) {
+    try {
+      const s1Doc = parseOkfDocument(fs.readFileSync(stage1SummaryPath, 'utf-8'));
+      const mainBody = (s1Doc.body || '')
+        .split(/<!--\s*okf:adjudications-start\s*-->|^##\s+Footnotes\b/im)[0]
+        .replace(/^\[\^[^\]]+\]:.*$/gm, '')
+        .trim();
+      for (const sec of mainBody.split(/(?=^#{2,3}\s+)/m)) {
+        const cleanSec = sec.trim();
+        if (cleanSec.length >= 80) {
+          sourceCorpusTexts.push(cleanSec);
+        }
+      }
+    } catch {
+      // Non-fatal
+    }
+  }
+
   // Load machine-verified open-licensed (`CC0`, `PD`, `CC-BY*`, `NLOD-2.0`) or `first-party` reference seeds
   const { assets: verifiedRefAssets, rejected: rejectedRefAssets } =
     loadVerifiedWorkspaceVisualReferences(workspacePath);
@@ -586,12 +628,14 @@ export async function runStage3Flow(input: {
     }),
   ];
 
+  const usedVisualFactsAcrossSlots = new Set<string>();
   const slots: VisualSlotSpec[] = rawSlots.map((slot) => {
     const topologyGuidance = buildTextFreeTopologyVisualGuidance(slot.diagram);
     const groundedFacts = extractSpanGroundedVisualFactsForSlot({
       slotQuery: `${slot.itemTitle} ${slot.subtitleOrBasis} ${slot.sceneFocus}`,
       sourceCorpusTexts,
       maxFacts: 3,
+      excludeKeys: usedVisualFactsAcrossSlots,
     });
     const groundedFactsBlock =
       groundedFacts.length > 0

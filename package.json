@@ -32,7 +32,7 @@
     "cli:drift": "node bin/oks.mjs --check-drift",
     "cli:inventory": "node bin/oks.mjs --inventory",
     "cli:ingest": "node --env-file-if-exists=.env.local bin/oks.mjs --ingest",
-    "cli:open-media": "node bin/oks.mjs --open-media",
+    "cli:open-media": "node --env-file-if-exists=.env.local bin/oks.mjs --open-media",
     "test": "node bin/oks.mjs --test",
     "spec:check": "node bin/oks.mjs --spec-check",
     "typecheck": "npx tsc --noEmit",

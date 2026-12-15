@@ -17345,6 +17345,199 @@ export async function runIcmSelfTests(): Promise<{ passed: number }> {
                   /a\.a2ui-visual-ref-link\s*\{/.test(A2UI_STUDIO_CSS),
                 `P9.aq auto-skips abstract legal/software slots (${absRes.skippedAbstractSlots.length}), deduplicates shared landmark slots (${JSON.stringify(loadedPhysRefs.assets[0]?.slots)}), and renders clickable 📷 Visual reference <figcaption> pill`
               );
+
+              // Phase P9.ar: URL path matrix suffix stripping, prose --resolve source-switch guard + x-adjudications footnote rewrite, Layer 2 visual-fact ToC/truncation hygiene, 2-word base-landmark fallback, and TTS double-period cleanup
+              const { stripTrackingQueryParameters } = await import('../okf/provenance.js');
+              const {
+                extractSpanGroundedVisualFactsForSlot: extractFactsP9ar,
+                sanitizeVisualFactForTextFreeCanvas: sanitizeFactP9ar,
+              } = await import('../pipeline/stages-multimodal.js');
+
+              const cleanedMatrixUrl = stripTrackingQueryParameters(
+                'https://www.nps.gov/yose/planyourvisit/water.htm%3Bstrava?guid=ON&os=vbf'
+              );
+              const canonMatrixUrl = normalizeCanonicalSourceUrl(
+                'https://www.nps.gov/yose/planyourvisit/water.htm%3Bstrava?guid=ON&os=vbf'
+              );
+
+              const proseResolveDoc = [
+                '---',
+                'type: Regulatory Guide',
+                'title: Compliance Test',
+                'status: draft',
+                'sources:',
+                '  - id: old-draft-2024',
+                '    title: Draft Act 2024',
+                '    resource: https://agency.example.gov/draft-2024',
+                '  - id: active-act-2026',
+                '    title: Consolidated Act 2026',
+                '    resource: https://agency.example.gov/act-2026',
+                'x-adjudications:',
+                '  - id: item-1-switch',
+                '    kind: source-switch',
+                '    title: Consolidated edition update',
+                '    summary: Legacy draft [^old-draft-2024] superseded by [^active-act-2026].',
+                '    status: open',
+                '    options:',
+                '      - label: Replace [^old-draft-2024] with [^active-act-2026]',
+                '        value: replace',
+                '        sourceIds: [old-draft-2024, active-act-2026]',
+                '        replaceSource:',
+                '          oldId: old-draft-2024',
+                '          newTarget: active-act-2026',
+                '---',
+                'Core obligation under the regulation[^old-draft-2024].',
+                '',
+                '## Footnotes',
+                '[^old-draft-2024]: [Draft Act 2024](https://agency.example.gov/draft-2024)',
+                '[^active-act-2026]: [Consolidated Act 2026](https://agency.example.gov/act-2026)',
+              ].join('\n');
+
+              const proseAdjRes = applyIntermissionAdjudications(proseResolveDoc, {
+                actor: 'human:reviewer',
+                resolveMap: {
+                  'item-1-switch': 'Use consolidated 2026 text while noting transitional grace period',
+                },
+              });
+              const curatedAdjRes = curateOkfSources(proseResolveDoc, {
+                replaceSourceMap: { 'old-draft-2024': 'active-act-2026' },
+              });
+              const curatedAdjDoc = parseOkfDocument(curatedAdjRes.markdown);
+              const updatedAdjSummary = String(
+                (curatedAdjDoc.frontmatter['x-adjudications'] as any)?.[0]?.summary || ''
+              );
+
+              const sanTruncatedFn = sanitizeFactP9ar(
+                ', high-risk open-source systems must retain technical documentation.[^eu-ai-ac'
+              );
+              const sharedExcludeSet = new Set<string>();
+              const tocVsUnitCorpus = [
+                '11 3 Granite Trail Overview 12 4 Waterfall Rules 14 5 Permit Zones 18 6 Emergency Contacts',
+                'The granite waterfall drops 97 meters over a sheer cliff step beside stone parapet railings.',
+              ];
+              const factsSlotA = extractFactsP9ar({
+                slotQuery: 'Granite waterfall cliff trail',
+                sourceCorpusTexts: tocVsUnitCorpus,
+                maxFacts: 2,
+                excludeKeys: sharedExcludeSet,
+              });
+              const factsSlotB = extractFactsP9ar({
+                slotQuery: 'Granite waterfall cliff trail',
+                sourceCorpusTexts: tocVsUnitCorpus,
+                maxFacts: 2,
+                excludeKeys: sharedExcludeSet,
+              });
+
+              // 2-word baseLandmarkQuery fallback when specific 4-word module query yields 0 direct Commons hits
+              const fbWs = path.join(p9aqTmp, 'fb_ws');
+              const fbRun = 'harbor-wharf-1797400000002';
+              const fbS2 = path.join(fbWs, 'runs', fbRun, 'stages', '02_script', 'output');
+              fs.mkdirSync(fbS2, { recursive: true });
+              fs.writeFileSync(
+                path.join(fbS2, 'script_draft.json'),
+                JSON.stringify({
+                  title: 'Harbor Wharf Heritage',
+                  overviewVisualPrompt: 'Timber gable facades along harbor wharf',
+                  trainingModules: [
+                    {
+                      title: 'Groundwater Balance Subsurface Monitoring',
+                      visualPrompt: 'Subsurface piezometer monitoring along timber harbor wharf',
+                    },
+                  ],
+                }),
+                'utf-8'
+              );
+              const origFetchAr = globalThis.fetch;
+              let fbRes: Awaited<ReturnType<typeof harvestOpenLicensedMedia>>;
+              globalThis.fetch = (async (input: string | URL | Request) => {
+                const u = String(input);
+                // Only match the 2-word base query "Harbor Wharf", returning 0 hits for longer 4-word module query
+                if (
+                  u.includes('commons.wikimedia.org/w/api.php') &&
+                  u.includes('gsrnamespace=6') &&
+                  u.includes('gsrsearch=Harbor%20Wharf&')
+                ) {
+                  return new Response(
+                    JSON.stringify({
+                      query: {
+                        pages: {
+                          '701': {
+                            title: 'File:Harbor_Wharf_Timber_Gables.png',
+                            imageinfo: [
+                              {
+                                mime: 'image/png',
+                                thumburl: 'https://upload.wikimedia.example/harbor_wharf.png',
+                                thumbwidth: 1280,
+                                thumbheight: 720,
+                                descriptionurl:
+                                  'https://commons.wikimedia.org/wiki/File:Harbor_Wharf_Timber_Gables.png',
+                                extmetadata: {
+                                  LicenseShortName: { value: 'CC BY 4.0' },
+                                  LicenseUrl: { value: 'https://creativecommons.org/licenses/by/4.0/' },
+                                  Artist: { value: 'Harbor Archivist' },
+                                  ObjectName: { value: 'Harbor Wharf Timber Gables' },
+                                },
+                              },
+                            ],
+                          },
+                        },
+                      },
+                    }),
+                    { status: 200, headers: { 'content-type': 'application/json' } }
+                  );
+                }
+                if (u.includes('commons.wikimedia.org/w/api.php')) {
+                  return new Response(JSON.stringify({ query: { search: [] } }), {
+                    status: 200,
+                    headers: { 'content-type': 'application/json' },
+                  });
+                }
+                if (u.includes('api.openverse.org')) {
+                  return new Response(JSON.stringify({ results: [] }), {
+                    status: 200,
+                    headers: { 'content-type': 'application/json' },
+                  });
+                }
+                if (u.includes('upload.wikimedia.example/harbor_wharf.png')) {
+                  return new Response(sharedLandmarkPng, {
+                    status: 200,
+                    headers: { 'content-type': 'application/json' },
+                  });
+                }
+                return new Response('Not found', { status: 404 });
+              }) as typeof fetch;
+              try {
+                fbRes = await harvestOpenLicensedMedia({
+                  workspaceRoot: fbWs,
+                  runId: fbRun,
+                  visualQa: false,
+                });
+              } finally {
+                globalThis.fetch = origFetchAr;
+              }
+              const fbLoaded = loadRefsP9ap(fbWs);
+
+              const doubleDotTts = prepareTextForStudioTts('Elevation is 11.9 m asl.. Next check.');
+
+              assert(
+                cleanedMatrixUrl === 'https://www.nps.gov/yose/planyourvisit/water.htm' &&
+                  canonMatrixUrl === 'https://nps.gov/yose/planyourvisit/water.htm' &&
+                  Object.keys(proseAdjRes.autoReplaceSources).length === 0 &&
+                  !updatedAdjSummary.includes('[^old-draft-2024]') &&
+                  updatedAdjSummary.includes('[^active-act-2026]') &&
+                  !sanTruncatedFn.includes('[^') &&
+                  !sanTruncatedFn.startsWith(',') &&
+                  factsSlotA.length === 1 &&
+                  factsSlotA[0].includes('97 meters') &&
+                  factsSlotB.length === 0 &&
+                  fbRes.harvested.length === 1 &&
+                  fbLoaded.assets.length === 1 &&
+                  Array.isArray(fbLoaded.assets[0].slots) &&
+                  fbLoaded.assets[0].slots.includes('overview') &&
+                  fbLoaded.assets[0].slots.includes('module_01') &&
+                  !doubleDotTts.includes('..'),
+                `P9.ar strips URL matrix/tracker suffixes (${cleanedMatrixUrl}), blocks multi-word prose autoReplaceSources, rewrites x-adjudications footnotes, filters ToC digit runs & cross-slot duplicate visual facts, shares 2-word base-landmark seeds (${JSON.stringify(fbLoaded.assets[0]?.slots)}), and collapses double TTS periods`
+              );
             } finally {
               fs.rmSync(p9aqTmp, { recursive: true, force: true });
             }

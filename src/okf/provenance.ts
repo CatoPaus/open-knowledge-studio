@@ -270,16 +270,27 @@ export function isDynamicClockEchoLastModified(
  */
 export function stripTrackingQueryParameters(rawUrl: string): string {
   const s = String(rawUrl || '').trim();
-  if (!s || !s.includes('?')) return s;
+  if (!s) return s;
   try {
     const u = new URL(s);
     let mutated = false;
+    const cleanedPath = u.pathname.replace(
+      /(\.(?:html?|pdf|xhtml|xml|json|docx?))(?:%3b|;)[A-Za-z0-9._\-~%]+$/i,
+      '$1'
+    );
+    if (cleanedPath !== u.pathname) {
+      u.pathname = cleanedPath;
+      mutated = true;
+    }
     for (const [k, v] of Array.from(u.searchParams.entries())) {
+      const valTrim = String(v || '').trim();
       if (
         /^(?:utm_|fbclid$|gclid$|msclkid$|mc_cid$|mc_eid$|hc_location$|yclid$|_ga$|_gl$)/i.test(
           k
         ) ||
-        (/^ref$/i.test(k) && /^[a-z0-9-]+(?:\.[a-z0-9-]+)+\/?$/i.test(String(v || '').trim()))
+        (/^ref$/i.test(k) && /^[a-z0-9-]+(?:\.[a-z0-9-]+)+\/?$/i.test(valTrim)) ||
+        (/^guid$/i.test(k) && /^on$/i.test(valTrim)) ||
+        (/^os$/i.test(k) && /^vbf$/i.test(valTrim))
       ) {
         u.searchParams.delete(k);
         mutated = true;
@@ -737,15 +748,22 @@ export function normalizeCanonicalSourceUrl(rawUrl?: string): string {
       u.hash = '';
     }
     for (const [k, v] of Array.from(u.searchParams.entries())) {
+      const valTrim = String(v || '').trim();
       if (
         /^(?:utm_|fbclid$|gclid$|msclkid$|mc_cid$|mc_eid$|hc_location$|yclid$|_ga$|_gl$)/i.test(
           k
         ) ||
-        (/^ref$/i.test(k) && /^[a-z0-9-]+(?:\.[a-z0-9-]+)+\/?$/i.test(String(v || '').trim()))
+        (/^ref$/i.test(k) && /^[a-z0-9-]+(?:\.[a-z0-9-]+)+\/?$/i.test(valTrim)) ||
+        (/^guid$/i.test(k) && /^on$/i.test(valTrim)) ||
+        (/^os$/i.test(k) && /^vbf$/i.test(valTrim))
       ) {
         u.searchParams.delete(k);
       }
     }
+    u.pathname = u.pathname.replace(
+      /(\.(?:html?|pdf|xhtml|xml|json|docx?))(?:%3b|;)[A-Za-z0-9._\-~%]+$/i,
+      '$1'
+    );
     if (u.pathname.length > 1) {
       u.pathname = u.pathname.replace(/\/+$/, '');
     }
@@ -2820,8 +2838,8 @@ export function extractPdfVerificationPreview(
   pdfBytes: Buffer,
   options?: { maxChars?: number; maxPages?: number }
 ): PdfVerificationPreview {
-  const maxChars = Math.max(512, options?.maxChars ?? 16000);
-  const maxPages = Math.max(1, options?.maxPages ?? 60);
+  const maxChars = Math.max(512, options?.maxChars ?? 48000);
+  const maxPages = Math.max(1, options?.maxPages ?? 80);
   const sha256 = crypto.createHash('sha256').update(pdfBytes).digest('hex');
   const byteLength = pdfBytes.length;
 

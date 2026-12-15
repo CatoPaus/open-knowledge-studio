@@ -1504,6 +1504,7 @@ export function prepareTextForStudioTts(
   }
 
   return s
+    .replace(/(?<!\.)\.\.(?!\.)/g, '.')
     .replace(/[ \t]{2,}/g, ' ')
     .replace(/[ \t]*\r?\n[ \t]*/g, '\n')
     .replace(/\n{3,}/g, '\n\n')

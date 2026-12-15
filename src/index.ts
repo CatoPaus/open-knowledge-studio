@@ -307,6 +307,10 @@ if (
         console.log(
           `[OKS Open-Media Harvester]: Skipped photo seeds — all ${report.skippedAbstractSlots.length} slot(s) (${report.skippedAbstractSlots.join(', ')}) classified as abstract/conceptual (Stage 3 will use FlowDiagram topology + span facts).`
         );
+      } else if (report.harvested.length === 0 && report.reusedSlotMappings.length === 0) {
+        console.log(
+          `[OKS Open-Media Harvester]: Harvested 0 verified open-licensed reference images (${report.candidatesInspected} inspected, ${report.blockedByLicenseCount} filtered by license gate${report.visualQaRejectedCount > 0 ? `, ${report.visualQaRejectedCount} filtered by scene/subject QA` : ''}${report.skippedAbstractSlots.length > 0 ? `, ${report.skippedAbstractSlots.length} abstract slot(s) skipped` : ''}).`
+        );
       } else {
         console.log(
           `[OKS Open-Media Harvester]: Harvested ${report.harvested.length} verified open-licensed reference image(s) (${report.candidatesInspected} inspected, ${report.blockedByLicenseCount} filtered by license gate${report.visualQaRejectedCount > 0 ? `, ${report.visualQaRejectedCount} filtered by scene/subject QA` : ''}${report.skippedAbstractSlots.length > 0 ? `, ${report.skippedAbstractSlots.length} abstract slot(s) skipped` : ''}) -> ${report.manifestPath}`

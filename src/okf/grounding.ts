@@ -284,6 +284,29 @@ export function curateOkfSources(
               .replace(dupNewRe, '$1');
           }
         }
+        const adjItems = doc.frontmatter['x-adjudications'];
+        if (Array.isArray(adjItems)) {
+          for (const adj of adjItems as Array<Record<string, any>>) {
+            if (!adj || typeof adj !== 'object') continue;
+            for (const field of ['summary', 'note', 'selected'] as const) {
+              if (typeof adj[field] === 'string' && adj[field].includes(`[^${oldId}]`)) {
+                adj[field] = adj[field].replace(oldFnRe, `[^${newId}]`).replace(dupNewRe, '$1');
+              }
+            }
+            if (Array.isArray(adj.options)) {
+              for (const opt of adj.options) {
+                if (!opt || typeof opt !== 'object') continue;
+                if (typeof opt.label === 'string' && opt.label.includes(`[^${oldId}]`)) {
+                  opt.label = opt.label.replace(oldFnRe, `[^${newId}]`).replace(dupNewRe, '$1');
+                }
+                if (Array.isArray(opt.sourceIds)) {
+                  const mapped = opt.sourceIds.map((sid: string) => (sid === oldId ? newId : sid));
+                  opt.sourceIds = Array.from(new Set(mapped));
+                }
+              }
+            }
+          }
+        }
       }
     }
   }
@@ -3445,11 +3468,15 @@ export function applyIntermissionAdjudications(
         ) {
           const oldId = cleanFnRef(item.options[0].replaceSource.oldId);
           const newTarget = cleanFnRef(val);
+          const isValidSingleSourceTarget =
+            !/\s/.test(newTarget) &&
+            (/^https?:\/\/\S+$/i.test(newTarget) || /^[A-Za-z0-9_.\-]+$/.test(newTarget));
           if (
             oldId &&
             newTarget &&
             oldId !== newTarget &&
-            !/^(?:true|ok|yes|resolved)$/i.test(newTarget)
+            isValidSingleSourceTarget &&
+            !/^(?:true|ok|yes|resolved|keep|retain|skip|defer)$/i.test(newTarget)
           ) {
             autoReplaceSources[oldId] = newTarget;
           }

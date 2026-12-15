@@ -842,6 +842,7 @@ function extractRunVisualSlotDescriptors(
 const OPEN_MEDIA_QUERY_SCHEMA = {
   type: 'object',
   properties: {
+    baseLandmarkQuery: { type: 'string' },
     slotQueries: {
       type: 'array',
       items: {
@@ -863,12 +864,13 @@ async function planRunOpenMediaSlotQueries(
   options: { dryRun: boolean; visualQa: boolean }
 ): Promise<{
   hasRunSlots: boolean;
+  baseLandmarkQuery: string;
   planned: Array<{ slot: string; query: string }>;
   skippedAbstractSlots: string[];
 }> {
   const { courseTitle, slots } = extractRunVisualSlotDescriptors(workspaceAbs, requestedRunId);
   if (slots.length === 0) {
-    return { hasRunSlots: false, planned: [], skippedAbstractSlots: [] };
+    return { hasRunSlots: false, baseLandmarkQuery: '', planned: [], skippedAbstractSlots: [] };
   }
 
   let hasLiveKey = false;
@@ -949,8 +951,14 @@ async function planRunOpenMediaSlotQueries(
   }
 
   if (physicalSlots.length === 0) {
-    return { hasRunSlots: true, planned: [], skippedAbstractSlots };
+    return { hasRunSlots: true, baseLandmarkQuery: '', planned: [], skippedAbstractSlots };
   }
+
+  const fallbackTwoWordBase = buildCompactSearchQuery(courseTitle, '')
+    .split(' ')
+    .filter(Boolean)
+    .slice(0, 2)
+    .join(' ');
 
   // Synthesize cross-lingual 2-4 word canonical English + proper-noun Commons queries via gemini-4-hydrogen LOW
   if (hasLiveKey && stack && !options.dryRun) {
@@ -960,7 +968,8 @@ async function planRunOpenMediaSlotQueries(
         'STRICT RULES:',
         '1. Use canonical English and proper geographic/landmark/architecture/species/vessel nouns (translating any non-English common nouns into English while preserving proper place names such as "Bryggen Bergen" or "Yosemite Valley").',
         '2. Pick the single most recognizable real-world physical landmark, terrain feature, building, species, or vessel visible in the slot scene (e.g. "Half Dome cables Yosemite", "Vernal Fall Mist Trail", "Merced River Yosemite Valley", "Bear resistant food canister", "Bryggen Bergen wooden gables").',
-        '3. NEVER include abstract pedagogical words ("module", "overview", "regulation", "legal", "protection", "safety", "guide", "management") or punctuation.',
+        '3. Set "baseLandmarkQuery" to a concise 2-word proper-noun place/landmark fallback query (e.g. "Bryggen Bergen" or "Yosemite Valley") ONLY when the document centers on a single well-known physical landmark, heritage site, or park; set "baseLandmarkQuery" to "" when the project name is an astronomical/idiomatic homonym (such as "Northern Lights" for an industrial facility) or has no single iconic landmark.',
+        '4. NEVER include abstract pedagogical words ("module", "overview", "regulation", "legal", "protection", "safety", "guide", "management") or punctuation.',
         '',
         `Document Title: ${courseTitle}`,
         'Physical Slots:',
@@ -985,8 +994,13 @@ async function planRunOpenMediaSlotQueries(
         'LOW'
       );
       const parsed = JSON.parse(result.text.trim()) as {
+        baseLandmarkQuery?: string;
         slotQueries?: Array<{ slot?: string; query?: string }>;
       };
+      const cleanBase = String(parsed.baseLandmarkQuery || '')
+        .replace(/[^\p{L}\p{N}\s-]/gu, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
       const bySlot = new Map<string, string>();
       for (const item of parsed.slotQueries || []) {
         const sl = String(item?.slot || '').trim();
@@ -998,6 +1012,7 @@ async function planRunOpenMediaSlotQueries(
       }
       return {
         hasRunSlots: true,
+        baseLandmarkQuery: cleanBase,
         planned: physicalSlots.map((s) => ({
           slot: s.slot,
           query: bySlot.get(s.slot) || s.fallbackQuery,
@@ -1011,6 +1026,7 @@ async function planRunOpenMediaSlotQueries(
 
   return {
     hasRunSlots: true,
+    baseLandmarkQuery: fallbackTwoWordBase,
     planned: physicalSlots.map((s) => ({ slot: s.slot, query: s.fallbackQuery })),
     skippedAbstractSlots,
   };
@@ -1072,6 +1088,7 @@ export async function harvestOpenLicensedMedia(
   const slotQueries: Array<{ slot: string; query: string }> = [];
   let skippedAbstractSlots: string[] = [];
   let hasRunSlots = false;
+  let baseLandmarkQuery = '';
 
   if (options.query && options.query.trim()) {
     const targetSlots =
@@ -1087,6 +1104,7 @@ export async function harvestOpenLicensedMedia(
       visualQa: options.visualQa !== false,
     });
     hasRunSlots = runPlan.hasRunSlots;
+    baseLandmarkQuery = runPlan.baseLandmarkQuery;
     skippedAbstractSlots = runPlan.skippedAbstractSlots;
     if (runPlan.planned.length > 0) {
       const slotCap = options.maxAssets !== undefined ? Math.max(1, Math.min(12, options.maxAssets)) : 12;
@@ -1203,9 +1221,10 @@ export async function harvestOpenLicensedMedia(
 
   const perSlotQuota =
     slotQueries.length > 1 ? 1 : maxAssets;
+  let cachedBaseLandmarkPool: OpenMediaCandidate[] | null = null;
 
   for (const sq of slotQueries) {
-    if (harvested.length >= maxAssets) break;
+    if (harvested.length >= maxAssets && !baseLandmarkQuery) break;
     const pool: OpenMediaCandidate[] = [];
 
     if (!wmsConsumed && providers.includes('wms')) {
@@ -1258,6 +1277,30 @@ export async function harvestOpenLicensedMedia(
       candidatesInspected += oRes.inspected;
       blockedByLicenseCount += oRes.blockedByLicense;
       pool.push(...oRes.candidates);
+    }
+
+    // 2-word base-landmark fallback when a specific 3-4 word slot query yielded 0 permissive candidates
+    if (
+      pool.length === 0 &&
+      baseLandmarkQuery &&
+      baseLandmarkQuery.toLowerCase() !== sq.query.toLowerCase()
+    ) {
+      if (cachedBaseLandmarkPool === null) {
+        cachedBaseLandmarkPool = [];
+        if (providers.includes('commons')) {
+          const bcRes = await searchWikimediaCommons(baseLandmarkQuery, allowShareAlike);
+          candidatesInspected += bcRes.inspected;
+          blockedByLicenseCount += bcRes.blockedByLicense;
+          cachedBaseLandmarkPool.push(...bcRes.candidates);
+        }
+        if (providers.includes('openverse')) {
+          const boRes = await searchOpenverseImages(baseLandmarkQuery, allowShareAlike);
+          candidatesInspected += boRes.inspected;
+          blockedByLicenseCount += boRes.blockedByLicense;
+          cachedBaseLandmarkPool.push(...boRes.candidates);
+        }
+      }
+      pool.push(...cachedBaseLandmarkPool);
     }
 
     pool.sort((a, b) => b.score - a.score);
