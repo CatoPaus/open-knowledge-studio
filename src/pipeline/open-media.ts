@@ -863,6 +863,7 @@ async function planRunOpenMediaSlotQueries(
   requestedRunId: string | undefined,
   options: { dryRun: boolean; visualQa: boolean }
 ): Promise<{
+  courseTitle: string;
   hasRunSlots: boolean;
   baseLandmarkQuery: string;
   planned: Array<{ slot: string; query: string }>;
@@ -870,7 +871,13 @@ async function planRunOpenMediaSlotQueries(
 }> {
   const { courseTitle, slots } = extractRunVisualSlotDescriptors(workspaceAbs, requestedRunId);
   if (slots.length === 0) {
-    return { hasRunSlots: false, baseLandmarkQuery: '', planned: [], skippedAbstractSlots: [] };
+    return {
+      courseTitle: '',
+      hasRunSlots: false,
+      baseLandmarkQuery: '',
+      planned: [],
+      skippedAbstractSlots: [],
+    };
   }
 
   let hasLiveKey = false;
@@ -951,7 +958,13 @@ async function planRunOpenMediaSlotQueries(
   }
 
   if (physicalSlots.length === 0) {
-    return { hasRunSlots: true, baseLandmarkQuery: '', planned: [], skippedAbstractSlots };
+    return {
+      courseTitle,
+      hasRunSlots: true,
+      baseLandmarkQuery: '',
+      planned: [],
+      skippedAbstractSlots,
+    };
   }
 
   const fallbackTwoWordBase = buildCompactSearchQuery(courseTitle, '')
@@ -1011,6 +1024,7 @@ async function planRunOpenMediaSlotQueries(
         if (sl && q.length >= 3) bySlot.set(sl, q);
       }
       return {
+        courseTitle,
         hasRunSlots: true,
         baseLandmarkQuery: cleanBase,
         planned: physicalSlots.map((s) => ({
@@ -1025,6 +1039,7 @@ async function planRunOpenMediaSlotQueries(
   }
 
   return {
+    courseTitle,
     hasRunSlots: true,
     baseLandmarkQuery: fallbackTwoWordBase,
     planned: physicalSlots.map((s) => ({ slot: s.slot, query: s.fallbackQuery })),
@@ -1089,6 +1104,7 @@ export async function harvestOpenLicensedMedia(
   let skippedAbstractSlots: string[] = [];
   let hasRunSlots = false;
   let baseLandmarkQuery = '';
+  let runCourseTitle = '';
 
   if (options.query && options.query.trim()) {
     const targetSlots =
@@ -1103,6 +1119,7 @@ export async function harvestOpenLicensedMedia(
       dryRun,
       visualQa: options.visualQa !== false,
     });
+    runCourseTitle = runPlan.courseTitle;
     hasRunSlots = runPlan.hasRunSlots;
     baseLandmarkQuery = runPlan.baseLandmarkQuery;
     skippedAbstractSlots = runPlan.skippedAbstractSlots;
@@ -1384,7 +1401,7 @@ export async function harvestOpenLicensedMedia(
             input: [
               {
                 type: 'text',
-                text: `Candidate visual reference "${cand.title}" for topic "${sq.query}".`,
+                text: `Candidate visual reference "${cand.title}"${runCourseTitle ? ` for document "${runCourseTitle}"` : ''} (target subject: "${sq.query}").`,
               },
               {
                 type: 'image',
@@ -1397,19 +1414,19 @@ export async function harvestOpenLicensedMedia(
               is_text_document_or_chart: {
                 type: 'noul',
                 instructions:
-                  'Is this image primarily a scanned text manuscript, printed page, book cover, data chart, diagram, or logo rather than a photograph or depiction of a real-world place, structure, landscape, vessel, or physical scene?',
+                  'Is this image primarily a scanned text manuscript, printed page, book cover, data chart, diagram, logo, or non-photographic historical painting/drawing/sketch rather than a real-world photograph of a place, structure, landscape, vessel, or physical scene?',
                 trueDescription:
-                  'Scanned manuscript, handwritten or printed text page, book cover, chart, table, diagram, map full of text labels, or logo.',
+                  'Scanned manuscript, printed page, book cover, chart, diagram, map full of text labels, logo, oil painting, watercolor, engraving, or hand-drawn sketch.',
                 falseDescription:
-                  'Photograph or visual depiction of a real-world physical place, architecture, coastline, landscape, facility, or object.',
+                  'Real-world camera photograph of a physical place, architecture, coastline, landscape, facility, wildlife species, or object.',
               },
               ...(sq.query
                 ? {
                     matches_target_subject: {
                       type: 'noul' as const,
-                      instructions: `Does this image clearly and directly depict "${sq.query}" as its main visual subject (rather than an incidental tourist vehicle, random street traffic, crowd portrait, or unrelated nearby building)?`,
-                      trueDescription: `Clearly depicts "${sq.query}" (its distinctive architecture, landscape, infrastructure, or physical environment) as the main subject.`,
-                      falseDescription: `Mainly shows a tourist bus/train, person portrait, unrelated modern street corner, indoor sign, or off-topic object.`,
+                      instructions: `Does this photograph clearly and accurately depict "${sq.query}"${runCourseTitle ? ` in the context of "${runCourseTitle}"` : ''} as its main visual subject? Answer FALSE if it depicts a DIFFERENT named industrial ship/vessel, facility, or landmark belonging to an unrelated company or location (for example, an unrelated cargo ship with a different rotor configuration or a landmark in another country), or if it mainly shows an incidental tourist bus/train, crowd portrait, or unrelated street corner.`,
+                      trueDescription: `Clearly depicts the actual "${sq.query}" landmark, park feature, species, or matching facility/equipment without misrepresenting a different named vessel or unrelated project.`,
+                      falseDescription: `Shows a different named ship/facility from an unrelated company/location, a tourist bus/train, person portrait, unrelated street corner, indoor sign, or off-topic object.`,
                     },
                   }
                 : {}),

@@ -300,11 +300,14 @@ export function loadVerifiedWorkspaceVisualReferences(workspacePath: string): {
  */
 export function sanitizeVisualFactForTextFreeCanvas(raw: string): string {
   let out = String(raw || '')
+    .replace(/<!--[\s\S]*?-->/g, ' ')
     .replace(/^\[Page\s+\d+\]\s*/gim, ' ')
     .replace(/\[\^[^\]]+\]/g, ' ')
     .replace(/\[\^[A-Za-z0-9_\-]*$/g, ' ')
     .replace(/https?:\/\/\S+/gi, ' ')
     .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/\$(?:[^$]{1,40})\$/g, (m) => m.slice(1, -1).replace(/[\\{}^_]/g, ''))
+    .replace(/\b(?:[A-Z]{2,6}-)?(?:ISO|IEC|EN|ASTM|NFPA|IEEE|NIST)\s+\d{3,6}(?:[-:]\d{1,4})*\b/g, ' ')
     .replace(/\([^()]{0,48}\b(?:\d{4,}|\d{3}\s+\d{3}\s+\d{3})\b[^()]*\)/g, ' ')
     .replace(/\(\s*[§¶]+\s*\d+[A-Za-z0-9.,\s–\-]*\)/g, ' ')
     .replace(/[§¶]+\s*\d+[A-Za-z0-9.-]*/g, ' ')
@@ -314,6 +317,9 @@ export function sanitizeVisualFactForTextFreeCanvas(raw: string): string {
     .replace(/\(\s*(?:[A-Z]{2,6}\s*)?\d{4}\/\d+\s*\)/g, ' ')
     .replace(/\(\s*[,;:\-–.\s]*(?:[A-Za-z]{1,4}\.?\s+)?(?:[,;:\-–.\s]|\b\d{1,2}\b)+\s*\)/g, ' ')
     .replace(/\(\s*[,;:\-–.\s]*\)/g, ' ')
+    .replace(/\|(?:\s*:?-{2,}:?\s*\|)+/g, ' ')
+    .replace(/\s*\|\s*/g, '; ')
+    .replace(/(?:;\s*){2,}/g, '; ')
     .replace(/[*_`#]+/g, '')
     .replace(/^[\s,;:\-–.)\]]+/, '')
     .replace(/\s+/g, ' ')
@@ -385,8 +391,28 @@ export function extractSpanGroundedVisualFactsForSlot(params: {
   const cleanQuery = String(slotQuery || '').replace(/\s+/g, ' ').trim();
   if (!cleanQuery || sourceCorpusTexts.length === 0) return [];
 
-  const scored: Array<{ fact: string; key: string; score: number }> = [];
+  const buildFactWords = (text: string): string[] =>
+    (text.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) || []);
+  const overlapsChosenWords = (candWords: string[], refWordsList: string[][]): boolean => {
+    if (candWords.length < 4) return false;
+    const candSet = new Set(candWords);
+    for (const refW of refWordsList) {
+      if (refW.length < 4) continue;
+      let shared = 0;
+      for (const w of refW) {
+        if (candSet.has(w)) shared++;
+      }
+      const denom = Math.min(candSet.size, new Set(refW).size);
+      if (denom > 0 && shared / denom >= 0.65) return true;
+    }
+    return false;
+  };
+
+  const scored: Array<{ fact: string; key: string; words: string[]; score: number }> = [];
   const seenKeys = new Set<string>(excludeKeys ? Array.from(excludeKeys) : []);
+  const priorWordSets: string[][] = Array.from(seenKeys)
+    .filter((k) => k.startsWith('w:'))
+    .map((k) => k.slice(2).split(' ').filter(Boolean));
 
   for (const srcText of sourceCorpusTexts) {
     if (!srcText || srcText.length < 40) continue;
@@ -395,33 +421,59 @@ export function extractSpanGroundedVisualFactsForSlot(params: {
     const sanitized = sanitizeVisualFactForTextFreeCanvas(hit.exactText);
     if (sanitized.length < 28 || sanitized.length > 260) continue;
     if (/\.{4,}/.test(sanitized)) continue;
+    // Reject residual Mermaid diagram edges/nodes/subgraphs if present inside plain text
+    if (
+      /-->|---|\bsubgraph\b|\bflowchart\s+(?:TD|TB|LR|RL)\b|\b[A-Za-z0-9_]+\s*[\[({]\s*"/.test(
+        hit.exactText
+      ) ||
+      /-->|---|\bsubgraph\b|\bflowchart\s+(?:TD|TB|LR|RL)\b/i.test(sanitized)
+    ) {
+      continue;
+    }
 
     // Boost passages carrying physical dimensions, quantities, or spatial/material geometry
     const hasPhysicalUnit =
       /\b\d+(?:[.,]\d+)?\s*(?:m|km|cm|mm|ft|mi|yd|yards?|meters?|metres?|m2|m3|m²|m³|km²|barg|bar|Pa|MPa|MW|kW|GW|Mt|kt|t|kg|°C|°F)\b/i.test(
-        hit.exactText
+        sanitized
       );
-    // Reject digit-dense Table-of-Contents / map-legend number runs or all-caps entity registries
+    // Reject digit-dense Table-of-Contents / hierarchical section outlines / map-legend number runs or all-caps entity registries
     const bareNumberCount = (sanitized.match(/\b\d+\b/g) || []).length;
+    if (bareNumberCount >= 9) continue;
     if (bareNumberCount >= 5 && !hasPhysicalUnit) continue;
+    if (/(?:\b\d+\.\d+(?:\.\d+)+\b[\s\S]{0,40}){2,}/.test(sanitized)) continue;
     if (/\b(?:\d+\s+){3,}\d+\b/.test(sanitized)) continue;
     if (/\b[A-Z]{2,}(?:\s+[A-Z]{2,}){3,}\b/.test(sanitized)) continue;
 
     const dedupeKey = sanitized.toLowerCase().slice(0, 72);
+    const words = buildFactWords(sanitized);
     if (seenKeys.has(dedupeKey)) continue;
+    if (overlapsChosenWords(words, priorWordSets)) continue;
     seenKeys.add(dedupeKey);
+    priorWordSets.push(words);
 
     const score =
       hit.matchedTokenCount * 1.4 +
       hit.coverage * 4.0 +
       (hasPhysicalUnit ? 2.8 : 0);
-    scored.push({ fact: sanitized, key: dedupeKey, score });
+    scored.push({ fact: sanitized, key: dedupeKey, words, score });
   }
 
   scored.sort((a, b) => b.score - a.score);
-  const chosen = scored.slice(0, maxFacts);
+  const chosen: Array<{ fact: string; key: string; words: string[]; score: number }> = [];
+  const chosenWordSets: string[][] = [];
+  for (const item of scored) {
+    if (chosen.length >= maxFacts) break;
+    if (overlapsChosenWords(item.words, chosenWordSets)) continue;
+    chosen.push(item);
+    chosenWordSets.push(item.words);
+  }
   if (excludeKeys) {
-    for (const c of chosen) excludeKeys.add(c.key);
+    for (const c of chosen) {
+      excludeKeys.add(c.key);
+      if (c.words.length >= 4) {
+        excludeKeys.add(`w:${Array.from(new Set(c.words)).slice(0, 18).join(' ')}`);
+      }
+    }
   }
   return chosen.map((s) => s.fact);
 }
@@ -507,6 +559,12 @@ export async function runStage3Flow(input: {
   loadPreviewTextsFromJson(path.join(runDir, 'stages', '01_research', 'output', 'pdf_previews.json'));
   loadPreviewTextsFromJson(path.join(workspacePath, '_config', 'ingested_previews.json'));
 
+  const stripMarkdownNonProseBlocksForVisualCorpus = (md: string): string =>
+    String(md || '')
+      .replace(/<!--[\s\S]*?-->/g, '\n')
+      .replace(/```[\s\S]*?```/g, '\n')
+      .replace(/^\s*\|?(?:\s*:?-{2,}:?\s*\|)+\s*(?::?-{2,}:?\s*\|?)?\s*$/gm, '');
+
   const refsDir = path.join(workspacePath, 'bundle', 'references');
   if (fs.existsSync(refsDir)) {
     try {
@@ -515,10 +573,11 @@ export async function runStage3Flow(input: {
         const rawRef = fs.readFileSync(path.join(refsDir, entry.name), 'utf-8');
         const refDoc = parseOkfDocument(rawRef);
         if (refDoc.frontmatter?.status === 'deprecated') continue;
-        const bodyWithoutFn = (refDoc.body || '')
-          .split(/^##\s+Footnotes\b/im)[0]
-          .replace(/^\[\^[^\]]+\]:.*$/gm, '')
-          .trim();
+        const bodyWithoutFn = stripMarkdownNonProseBlocksForVisualCorpus(
+          (refDoc.body || '')
+            .split(/^##\s+Footnotes\b/im)[0]
+            .replace(/^\[\^[^\]]+\]:.*$/gm, '')
+        ).trim();
         if (bodyWithoutFn.length >= 60) {
           sourceCorpusTexts.push(bodyWithoutFn);
         }
@@ -533,10 +592,11 @@ export async function runStage3Flow(input: {
   if (fs.existsSync(stage1SummaryPath)) {
     try {
       const s1Doc = parseOkfDocument(fs.readFileSync(stage1SummaryPath, 'utf-8'));
-      const mainBody = (s1Doc.body || '')
-        .split(/<!--\s*okf:adjudications-start\s*-->|^##\s+Footnotes\b/im)[0]
-        .replace(/^\[\^[^\]]+\]:.*$/gm, '')
-        .trim();
+      const mainBody = stripMarkdownNonProseBlocksForVisualCorpus(
+        (s1Doc.body || '')
+          .split(/<!--\s*okf:adjudications-start\s*-->|^##\s+Footnotes\b/im)[0]
+          .replace(/^\[\^[^\]]+\]:.*$/gm, '')
+      ).trim();
       for (const sec of mainBody.split(/(?=^#{2,3}\s+)/m)) {
         const cleanSec = sec.trim();
         if (cleanSec.length >= 80) {

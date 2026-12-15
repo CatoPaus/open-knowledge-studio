@@ -1638,16 +1638,37 @@ export function normalizeStage2ForA2ui(
   const isPillarSchema =
     Array.isArray(scriptDraft.pillars) || Array.isArray(scriptDraft.analysisPillars);
 
-  const title = String(
-    scriptDraft.title ||
-      scriptDraft.courseTitle ||
-      scriptDraft.reportTitle ||
-      scriptDraft.memoTitle ||
-      fallbackTitle ||
-      'ICM Run Studio'
+  const cleanHeadingTitle = (raw: string): string => {
+    let t = String(raw || '').trim();
+    // Unwrap balanced outer `**...**` or `_..._` emphasis if wrapping the entire heading
+    if (/^\*\*[^*]+\*\*$/.test(t)) t = t.slice(2, -2).trim();
+    else if (/^__[^_]+__$/.test(t)) t = t.slice(2, -2).trim();
+    else if (/^\*[^*]+\*$/.test(t)) t = t.slice(1, -1).trim();
+    else if (/^_[^_]+_$/.test(t)) t = t.slice(1, -1).trim();
+    // Strip stray unmatched leading or trailing Markdown emphasis markers (e.g. `"...kriterium (iii)_"`)
+    const underscoreCount = (t.match(/_/g) || []).length;
+    if (underscoreCount % 2 === 1) {
+      t = t.replace(/^_+|_+$/g, '').trim();
+    }
+    const asteriskCount = (t.match(/\*/g) || []).length;
+    if (asteriskCount % 2 === 1) {
+      t = t.replace(/^\*+|\*+$/g, '').trim();
+    }
+    return t;
+  };
+
+  const title = cleanHeadingTitle(
+    String(
+      scriptDraft.title ||
+        scriptDraft.courseTitle ||
+        scriptDraft.reportTitle ||
+        scriptDraft.memoTitle ||
+        fallbackTitle ||
+        'ICM Run Studio'
+    )
   );
-  const subtitle = String(
-    scriptDraft.subtitle || scriptDraft.description || scriptDraft.verdict || ''
+  const subtitle = cleanHeadingTitle(
+    String(scriptDraft.subtitle || scriptDraft.description || scriptDraft.verdict || '')
   );
   const targetAudience = String(
     scriptDraft.targetAudience || scriptDraft.audience || scriptDraft.verdict || ''
@@ -1762,13 +1783,15 @@ export function normalizeStage2ForA2ui(
         rawMod.slideNumber ??
         idx + 1
     );
-    const modTitle = String(
-      rawMod.moduleTitle ||
-        rawMod.pillarTitle ||
-        rawMod.lessonTitle ||
-        rawMod.sectionTitle ||
-        rawMod.title ||
-        (isPillarSchema ? `Pillar ${modNum}` : `Module ${modNum}`)
+    const modTitle = cleanHeadingTitle(
+      String(
+        rawMod.moduleTitle ||
+          rawMod.pillarTitle ||
+          rawMod.lessonTitle ||
+          rawMod.sectionTitle ||
+          rawMod.title ||
+          (isPillarSchema ? `Pillar ${modNum}` : `Module ${modNum}`)
+      )
     );
     const subtitleOrBasis = String(
       rawMod.regulatoryBasis ||

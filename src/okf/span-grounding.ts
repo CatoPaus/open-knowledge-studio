@@ -650,6 +650,17 @@ function expandToEnclosingSentenceBounds(
     }
     s--;
   }
+  // If we hit `minS` mid-token inside a long line, snap forward to the next word boundary (never past `rawStart`)
+  if (
+    s === minS &&
+    s > 0 &&
+    /[\p{L}\p{N}]/u.test(sourceText[s - 1]) &&
+    /[\p{L}\p{N}]/u.test(sourceText[s] || '')
+  ) {
+    let nextBoundary = s;
+    while (nextBoundary < rawStart && !/\s/.test(sourceText[nextBoundary])) nextBoundary++;
+    if (nextBoundary < rawStart) s = nextBoundary;
+  }
   while (s < rawStart && /\s/.test(sourceText[s])) s++;
   // Never absorb a `[Page N]` marker into the highlighted sentence
   const leadingPage = sourceText.slice(s, rawStart + 16).match(/^\[Page\s+\d+\]\s*/);
@@ -670,6 +681,17 @@ function expandToEnclosingSentenceBounds(
       }
     }
     e++;
+  }
+  // If we hit `maxE` mid-token inside a long line, snap back to the last word boundary (never before `rawEnd`)
+  if (
+    e === maxE &&
+    e < sourceText.length &&
+    /[\p{L}\p{N}]/u.test(sourceText[e - 1] || '') &&
+    /[\p{L}\p{N}]/u.test(sourceText[e])
+  ) {
+    let prevBoundary = e;
+    while (prevBoundary > rawEnd && !/\s/.test(sourceText[prevBoundary - 1])) prevBoundary--;
+    if (prevBoundary > rawEnd) e = prevBoundary;
   }
   while (e > rawEnd && /\s/.test(sourceText[e - 1])) e--;
   return [s, e];
