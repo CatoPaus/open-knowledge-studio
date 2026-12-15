@@ -87,21 +87,41 @@ This repository is designed to serve as an **untouched upstream base template** 
 > * Example: Naming your folder `podcast-studio`, `legal-review`, or `competitor-intel` automatically tailors its Layer 0–3, Stage 1–4, and Phase 5 UI recommendations to those domains.
 
 ```bash
-# 1. Clone this base template repository into a domain-named project directory
+# 1. Create a repo via GitHub's "Use this template" button (or clone directly into a topic-named folder)
 git clone https://github.com/CatoPaus/open-knowledge-studio.git oks-course-studio
 cd oks-course-studio
 
-# 2. Rename 'origin' to 'upstream' (so 'upstream' always points to the untouched base template)
+# 2. (If cloned directly) Rename 'origin' to 'upstream' and point 'origin' to your new repository
 git remote rename origin upstream
-
-# 3. Point 'origin' to your new specialized GitHub repository and push
 git remote add origin https://github.com/CatoPaus/oks-course-studio.git
 git push -u origin main
 
-# 4. Configure your Gemini API key (runs natively on Node.js v22.15+ / v24+ with zero npm install;
+# 3. Configure your Gemini API key (runs natively on Node.js v22.15+ / v24+ with zero npm install;
 #    optionally run `npm install` for local `tsc --noEmit` IDE/typecheck tooling)
 echo 'GEMINI_API_KEY="your-gemini-api-key"' > .env.local
 ```
+
+### Copy-Paste Starter Prompts (Open in Google Antigravity)
+
+Open your topic-named project folder in **Google Antigravity** (`GEMINI.md` + `.agents/` activate the **ICM Co-Architect** automatically, or install globally via `agy plugin install https://github.com/CatoPaus/open-knowledge-studio#feat/antigravity-plugin`) and paste **one** of these three starter prompts:
+
+1. **Interactive Co-Architect Mode (Guided Step-by-Step with `(Recommended)` Choices):**
+   ```text
+   Initialize this Open Knowledge Studio project.
+   ```
+   *(Reads your folder name at `SessionStart`, probes public Open-Data / `robots.txt` feeds, and guides you one stage at a time with domain-tailored `(Recommended)` multiple-choice options — pausing at Stage 1 Intermission for interactive source review.)*
+
+2. **Pre-Approved `(Recommended)` Mode + Human Source Review Gate:**
+   ```text
+   Initialize and run this Open Knowledge Studio project. I approve all (Recommended) options in advance (pause at Stage 1 Intermission for my source review). Output is English.
+   ```
+   *(Auto-selects every `(Recommended)` Open-Data MCP, schema, visual, and voice option, runs Stage 1 + dead-link/CSP remediation, and pauses at the interactive A2UI Intermission Studio until you click **`🚀 Approve & Send to AGY`**.)*
+
+3. **Full Unattended End-to-End Cold Run (Exact Prompt Style Used for the 4 Live Showcases Above):**
+   ```text
+   Initialize and run this Open Knowledge Studio project end-to-end. I approve all (Recommended) options in advance, and you may skip the Stage 1 Intermission pause and verify sources on my behalf (--by "human:Cato-Paus-Skrede") after completing your full pre-verification source audit and remediation. Output is English.
+   ```
+   *(Replace `"human:Cato-Paus-Skrede"` with your reviewer handle and `"Output is English."` with any target language such as `"Output is Norwegian."` — non-English pipelines auto-synthesize `workspace/_config/locale.json`, localized prosody rules, and locked regional/Open-TTS voices while keeping the compiled self-contained `a2ui.html` Studio under 15 MB.)*
 
 ### Pulling Future Engine Upgrades into Specialized Projects
 ```bash
