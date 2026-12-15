@@ -1,11 +1,48 @@
 import * as fs from 'fs';
 import * as path from 'path';
 
-import { DEFAULT_ICM_LOCALE, type DecisionQuestionSpec, type FlashTtsAudioQaTelemetry, type FlashTtsDialogueTurn, GEMINI_FLASH_TTS_MODEL, GEMINI_NANO_BANANA_MODEL, INTERACTIONS_API_URL, type InteractionUsageTelemetry, type IcmLocalePack, VOICES_API_URL, buildExternalHttpTtsUrl, ensureWorkspaceLockedVoice, evaluateDecisions, executeWithRetryAndFallback, generateExternalHttpTtsAudio, generateFlashTtsAudioInteraction, generateNanoBananaImageInteraction, getApiKey, getPrebuiltStudioVoiceProfile, inferBcp47LanguageCode, isCustomVoiceId, isGeminiTtsNativelySupported, isPrebuiltStudioVoiceName, loadStagePromptContract, loadWorkspaceLocale, normalizeBcp47Tag, parseWavMetadata, renderPromptTemplate, resolveOksModelStack, sanitizeStyleForLockedVoice } from '../interactions/index.js';
+import { DEFAULT_ICM_LOCALE, type DecisionQuestionSpec, type FlashTtsAudioQaTelemetry, type FlashTtsDialogueTurn, GEMINI_FLASH_TTS_MODEL, GEMINI_NANO_BANANA_MODEL, INTERACTIONS_API_URL, type InteractionUsageTelemetry, type IcmLocalePack, type NanoBananaReferenceImageInput, VOICES_API_URL, buildExternalHttpTtsUrl, detectMediaMimeAndExtension, ensureWorkspaceLockedVoice, evaluateDecisions, executeWithRetryAndFallback, generateExternalHttpTtsAudio, generateFlashTtsAudioInteraction, generateNanoBananaImageInteraction, getApiKey, getPrebuiltStudioVoiceProfile, inferBcp47LanguageCode, isCustomVoiceId, isGeminiTtsNativelySupported, isPrebuiltStudioVoiceName, loadStagePromptContract, loadWorkspaceLocale, normalizeBcp47Tag, parseWavMetadata, renderPromptTemplate, resolveOksModelStack, sanitizeStyleForLockedVoice } from '../interactions/index.js';
+import { alignSpanToSource, parseOkfDocument } from '../okf/index.js';
 import { detectIcmDomainMode } from '../viz/index.js';
-import { type NormalizedA2uiDialogueTurn, generateA2uiSurface, normalizeStage2ForA2ui } from '../a2ui/index.js';
+import { type NormalizedA2uiDialogueTurn, type NormalizedA2uiFlowDiagram, generateA2uiSurface, normalizeStage2ForA2ui } from '../a2ui/index.js';
 import { loadWorkspaceLayers } from './layers.js';
 import { prepareTextForStudioTts, resolveDownstreamRunId } from './prosody.js';
+
+export interface VisualReferenceAttribution {
+  license: string;
+  title?: string;
+  author?: string;
+  owner?: string;
+  sourceUrl?: string;
+}
+
+export interface VisualReferenceLicenseRecord {
+  file: string;
+  slots?: string[] | '*';
+  license?: string;
+  title?: string;
+  author?: string;
+  owner?: string;
+  sourceUrl?: string;
+  notes?: string;
+  livingArtistStyleImitation?: boolean;
+}
+
+export interface VisualReferenceLicenseDecision {
+  allowed: boolean;
+  normalizedLicense: string;
+  reason: string;
+  attribution?: VisualReferenceAttribution;
+}
+
+export interface VerifiedVisualReferenceAsset {
+  file: string;
+  fullPath: string;
+  slots: string[] | '*';
+  mimeType: string;
+  dataBase64: string;
+  attribution: VisualReferenceAttribution;
+}
 
 export interface Stage3VisualManifestItem {
   slotId: string;
@@ -18,6 +55,352 @@ export interface Stage3VisualManifestItem {
   bytes: number;
   aspectRatio: string;
   imageSize: string;
+  hasTopologyGuidance?: boolean;
+  groundedFactsCount?: number;
+  referenceAttribution?: VisualReferenceAttribution;
+}
+
+const PUBLIC_DOMAIN_LICENSES = new Set([
+  'CC0',
+  'CC0-1.0',
+  'PUBLIC-DOMAIN',
+  'PUBLIC DOMAIN',
+  'PDM',
+  'PDM-1.0',
+  'US-GOV-PD',
+  'US-GOV',
+]);
+
+const ATTRIBUTION_OPEN_LICENSES = new Set([
+  'CC-BY-4.0',
+  'CC-BY-3.0',
+  'CC-BY-2.5',
+  'CC-BY-2.0',
+  'CC-BY',
+  'CC-BY-SA-4.0',
+  'CC-BY-SA-3.0',
+  'CC-BY-SA-2.0',
+  'CC-BY-SA',
+  'NLOD-2.0',
+  'NLOD',
+  'OGL-V3.0',
+  'OGL-3.0',
+]);
+
+/**
+ * Deterministic copyright & EU AI Act Art. 53(1)(c) license gate for Stage 3 multimodal
+ * visual reference seeds (`workspace/assets/open_license_manifest.json`).
+ *
+ * Strictly permits ONLY:
+ * 1. `first-party` assets with explicit `owner` attestation,
+ * 2. Public-domain works (`CC0-1.0`, `Public-Domain`, `US-Gov-PD`), or
+ * 3. Derivative-permitting open licenses (`CC-BY*`, `CC-BY-SA*`, `NLOD-2.0`, `OGL-v3.0`)
+ *    carrying mandatory `author` and `https://` `sourceUrl` attribution.
+ *
+ * Hard-blocks unlabeled files, `All Rights Reserved`, `-ND` (NoDerivatives), `-NC` (NonCommercial),
+ * and living-artist style-imitation prompts.
+ */
+export function verifyVisualReferenceLicense(
+  record: VisualReferenceLicenseRecord
+): VisualReferenceLicenseDecision {
+  if (!record || typeof record !== 'object') {
+    return {
+      allowed: false,
+      normalizedLicense: 'UNLICENSED',
+      reason: 'Missing license record — defaults to All Rights Reserved.',
+    };
+  }
+  const combinedNotes = `${record.title || ''} ${record.notes || ''} ${record.author || ''}`;
+  if (
+    record.livingArtistStyleImitation === true ||
+    /\b(?:in the style of|style of artist|imitate artist)\b/i.test(combinedNotes)
+  ) {
+    return {
+      allowed: false,
+      normalizedLicense: 'STYLE-IMITATION-BLOCKED',
+      reason: 'Living-artist style imitation is blocked by enterprise IP governance.',
+    };
+  }
+
+  const rawLic = String(record.license || '').trim();
+  if (!rawLic) {
+    return {
+      allowed: false,
+      normalizedLicense: 'UNLICENSED',
+      reason: 'Empty license field — unlabeled media defaults to All Rights Reserved.',
+    };
+  }
+
+  const upper = rawLic.toUpperCase().replace(/\s+/g, '-');
+  if (/(?:^|-)ND(?:-|$)|NODERIV/i.test(upper)) {
+    return {
+      allowed: false,
+      normalizedLicense: upper,
+      reason: `NoDerivatives license (${rawLic}) prohibits derivative image-to-image synthesis.`,
+    };
+  }
+  if (/(?:^|-)NC(?:-|$)|NONCOMMERCIAL/i.test(upper)) {
+    return {
+      allowed: false,
+      normalizedLicense: upper,
+      reason: `NonCommercial license (${rawLic}) is blocked for commercial-safe enterprise bundles.`,
+    };
+  }
+
+  if (upper === 'FIRST-PARTY' || upper === 'FIRST_PARTY' || upper === 'OWNED') {
+    const owner = String(record.owner || record.author || '').trim();
+    if (!owner) {
+      return {
+        allowed: false,
+        normalizedLicense: 'FIRST-PARTY',
+        reason: 'First-party visual reference requires a non-empty "owner" attestation.',
+      };
+    }
+    return {
+      allowed: true,
+      normalizedLicense: 'First-Party',
+      reason: 'Verified first-party owned asset.',
+      attribution: {
+        license: 'First-Party',
+        owner,
+        ...(record.title ? { title: String(record.title).trim() } : {}),
+        ...(record.sourceUrl && /^https?:\/\//i.test(record.sourceUrl.trim())
+          ? { sourceUrl: record.sourceUrl.trim() }
+          : {}),
+      },
+    };
+  }
+
+  if (PUBLIC_DOMAIN_LICENSES.has(upper) || PUBLIC_DOMAIN_LICENSES.has(rawLic.toUpperCase())) {
+    const canonicalPd = upper === 'PUBLIC-DOMAIN' ? 'Public Domain' : upper;
+    return {
+      allowed: true,
+      normalizedLicense: canonicalPd,
+      reason: 'Verified public-domain / CC0 derivative-permitting work.',
+      attribution: {
+        license: canonicalPd,
+        ...(record.author ? { author: String(record.author).trim() } : {}),
+        ...(record.title ? { title: String(record.title).trim() } : {}),
+        ...(record.sourceUrl && /^https?:\/\//i.test(record.sourceUrl.trim())
+          ? { sourceUrl: record.sourceUrl.trim() }
+          : {}),
+      },
+    };
+  }
+
+  if (ATTRIBUTION_OPEN_LICENSES.has(upper)) {
+    const author = String(record.author || '').trim();
+    const sourceUrl = String(record.sourceUrl || '').trim();
+    if (!author || !/^https?:\/\//i.test(sourceUrl)) {
+      return {
+        allowed: false,
+        normalizedLicense: upper,
+        reason: `Open attribution license (${upper}) requires both non-empty "author" and an HTTP(S) "sourceUrl".`,
+      };
+    }
+    return {
+      allowed: true,
+      normalizedLicense: upper,
+      reason: 'Verified open-attribution derivative-permitting license.',
+      attribution: {
+        license: upper,
+        author,
+        sourceUrl,
+        ...(record.title ? { title: String(record.title).trim() } : {}),
+      },
+    };
+  }
+
+  return {
+    allowed: false,
+    normalizedLicense: upper,
+    reason: `Unrecognized or proprietary license (${rawLic}) — blocked by default.`,
+  };
+}
+
+/**
+ * Loads machine-verified open-licensed or first-party reference images from
+ * `workspace/assets/open_license_manifest.json` (ignoring any unmanifested or non-compliant files).
+ */
+export function loadVerifiedWorkspaceVisualReferences(workspacePath: string): {
+  assets: VerifiedVisualReferenceAsset[];
+  rejected: Array<{ file: string; reason: string }>;
+} {
+  const assetsDir = path.join(path.resolve(workspacePath), 'assets');
+  const manifestPath = path.join(assetsDir, 'open_license_manifest.json');
+  if (!fs.existsSync(manifestPath)) {
+    return { assets: [], rejected: [] };
+  }
+  let rawEntries: VisualReferenceLicenseRecord[] = [];
+  try {
+    const parsed = JSON.parse(fs.readFileSync(manifestPath, 'utf-8').replace(/^\uFEFF/, ''));
+    if (Array.isArray(parsed)) rawEntries = parsed;
+    else if (Array.isArray(parsed?.assets)) rawEntries = parsed.assets;
+  } catch (err: any) {
+    return {
+      assets: [],
+      rejected: [{ file: 'open_license_manifest.json', reason: `Invalid JSON: ${err?.message || String(err)}` }],
+    };
+  }
+
+  const verified: VerifiedVisualReferenceAsset[] = [];
+  const rejected: Array<{ file: string; reason: string }> = [];
+
+  for (const entry of rawEntries) {
+    const relFile = String(entry?.file || '').trim();
+    if (!relFile) continue;
+    const safePath = path.resolve(assetsDir, relFile);
+    const relCheck = path.relative(assetsDir, safePath);
+    if (relCheck.startsWith('..') || path.isAbsolute(relCheck)) {
+      rejected.push({ file: relFile, reason: 'Asset path escapes workspace/assets/ sandbox.' });
+      continue;
+    }
+    const decision = verifyVisualReferenceLicense(entry);
+    if (!decision.allowed || !decision.attribution) {
+      rejected.push({ file: relFile, reason: decision.reason });
+      continue;
+    }
+    if (!fs.existsSync(safePath) || !fs.statSync(safePath).isFile()) {
+      rejected.push({ file: relFile, reason: 'Referenced image file not found on disk.' });
+      continue;
+    }
+    const st = fs.statSync(safePath);
+    if (st.size <= 0 || st.size > 8 * 1024 * 1024) {
+      rejected.push({ file: relFile, reason: 'Image size must be between 1 B and 8 MiB.' });
+      continue;
+    }
+    const buf = fs.readFileSync(safePath);
+    const det = detectMediaMimeAndExtension(buf, undefined, 'image');
+    if (!det.mimeType.startsWith('image/')) {
+      rejected.push({ file: relFile, reason: `Unsupported image binary format (${det.mimeType}).` });
+      continue;
+    }
+    const slotsSpec: string[] | '*' =
+      entry.slots === '*'
+        ? '*'
+        : Array.isArray(entry.slots) && entry.slots.length > 0
+          ? entry.slots.map((s) => String(s || '').trim()).filter(Boolean)
+          : '*';
+    verified.push({
+      file: relFile,
+      fullPath: safePath,
+      slots: slotsSpec,
+      mimeType: det.mimeType,
+      dataBase64: buf.toString('base64'),
+      attribution: decision.attribution,
+    });
+  }
+
+  return { assets: verified, rejected };
+}
+
+/**
+ * Strips registry IDs, statutory codes, URLs, and footnotes from a physical fact or diagram node
+ * so `gemini-nano-banana-3` receives structural/spatial reality without text-rendering triggers.
+ */
+export function sanitizeVisualFactForTextFreeCanvas(raw: string): string {
+  return String(raw || '')
+    .replace(/^\[Page\s+\d+\]\s*/gim, ' ')
+    .replace(/\[\^[^\]]+\]/g, ' ')
+    .replace(/https?:\/\/\S+/gi, ' ')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/\([^()]{0,44}\b\d{4,}\b[^()]*\)/g, ' ')
+    .replace(/\(\s*[§¶]+\s*\d+[A-Za-z0-9.-]*\s*\)/g, ' ')
+    .replace(/[§¶]+\s*\d+[A-Za-z0-9.-]*/g, ' ')
+    .replace(/\b\d{5,}\b/g, ' ')
+    .replace(/\(\s*(?:[A-Z]{2,6}\s*)?\d{4}\/\d+\s*\)/g, ' ')
+    .replace(/\(\s*[,;:\-–.\s]*\)/g, ' ')
+    .replace(/[*_`#]+/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/**
+ * Translates a verified Stage 2 `FlowDiagram` AST into pure text-free spatial composition
+ * guidance ("Facts & Topology, Not Copyrighted Pixels" — Idea-Expression Dichotomy).
+ */
+export function buildTextFreeTopologyVisualGuidance(
+  diagram?: NormalizedA2uiFlowDiagram | null
+): string {
+  if (!diagram || !Array.isArray(diagram.nodes) || diagram.nodes.length < 2) {
+    return '';
+  }
+  const nodeLabelById = new Map<string, string>();
+  for (const n of diagram.nodes.slice(0, 8)) {
+    const rawLabel = [n.title, n.subtitle].filter(Boolean).join(' ');
+    const clean = sanitizeVisualFactForTextFreeCanvas(rawLabel)
+      .replace(/\([^)]{0,40}\b\d{4,}\b[^)]*\)/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (clean) nodeLabelById.set(n.id, clean);
+  }
+  if (nodeLabelById.size < 2) return '';
+
+  const axisDesc =
+    diagram.direction === 'TD' || diagram.direction === 'TB'
+      ? 'structured spatial progression from foreground/upper zone to lower/downstream zone'
+      : 'clear spatial progression from left to right across the scene';
+
+  const edgeChains: string[] = [];
+  if (Array.isArray(diagram.edges)) {
+    for (const e of diagram.edges.slice(0, 7)) {
+      const fromL = nodeLabelById.get(e.from);
+      const toL = nodeLabelById.get(e.to);
+      if (fromL && toL && fromL !== toL) {
+        edgeChains.push(`${fromL} -> ${toL}`);
+      }
+    }
+  }
+  const summaryBody =
+    edgeChains.length > 0
+      ? edgeChains.join('; ')
+      : Array.from(nodeLabelById.values()).join(' -> ');
+
+  return `Verified Spatial & Structural Topology (${axisDesc}; depict as physical structures, landforms, equipment, or visual zones with strictly zero text labels, letters, or numbers): ${summaryBody}`;
+}
+
+/**
+ * Uses the zero-token DP + Token-LCS `alignSpanToSource(..., { mode: 'claim' })` aligner to pull
+ * module-specific physical, dimensional, and environmental facts from cached ISO 32000-1 PDFs
+ * (`pdf_previews.json` + `ingested_previews.json`) and Open-Data `bundle/references/*.md` files.
+ */
+export function extractSpanGroundedVisualFactsForSlot(params: {
+  slotQuery: string;
+  sourceCorpusTexts: string[];
+  maxFacts?: number;
+}): string[] {
+  const { slotQuery, sourceCorpusTexts, maxFacts = 4 } = params;
+  const cleanQuery = String(slotQuery || '').replace(/\s+/g, ' ').trim();
+  if (!cleanQuery || sourceCorpusTexts.length === 0) return [];
+
+  const scored: Array<{ fact: string; score: number }> = [];
+  const seenKeys = new Set<string>();
+
+  for (const srcText of sourceCorpusTexts) {
+    if (!srcText || srcText.length < 40) continue;
+    const hit = alignSpanToSource(cleanQuery, srcText, { mode: 'claim' });
+    if (!hit || hit.matchedTokenCount < 2) continue;
+    const sanitized = sanitizeVisualFactForTextFreeCanvas(hit.exactText);
+    if (sanitized.length < 24 || sanitized.length > 260) continue;
+    if (/\.{4,}/.test(sanitized)) continue;
+    const dedupeKey = sanitized.toLowerCase().slice(0, 72);
+    if (seenKeys.has(dedupeKey)) continue;
+    seenKeys.add(dedupeKey);
+
+    // Boost passages carrying physical dimensions, quantities, or spatial/material geometry
+    const hasPhysicalUnit =
+      /\b\d+(?:[.,]\d+)?\s*(?:m|km|cm|mm|ft|mi|m2|m3|m²|m³|km²|barg|bar|Pa|MPa|MW|kW|GW|Mt|kt|t|kg|°C|°F)\b/i.test(
+        hit.exactText
+      );
+    const score =
+      hit.matchedTokenCount * 1.4 +
+      hit.coverage * 4.0 +
+      (hasPhysicalUnit ? 2.5 : 0);
+    scored.push({ fact: sanitized, score });
+  }
+
+  scored.sort((a, b) => b.score - a.score);
+  return scored.slice(0, maxFacts).map((s) => s.fact);
 }
 
 /**
@@ -79,6 +462,53 @@ export async function runStage3Flow(input: {
   const isAnalysis = detectIcmDomainMode(rawStage2, stage2Norm.quiz.length, stage2Norm.title) === 'analysis';
   const { globalIdentity, workspaceContext, toneGuide } = loadWorkspaceLayers(workspacePath);
 
+  // Hydrate enterprise-safe visual grounding corpora ("Facts & Topology, Not Copyrighted Pixels"):
+  // 1. Cached ISO 32000-1 PDF text previews (`pdf_previews.json` + `ingested_previews.json`)
+  // 2. Pre-verified Open-Data / ingested `workspace/bundle/references/*.md` concepts
+  const sourceCorpusTexts: string[] = [];
+  const loadPreviewTextsFromJson = (jsonPath: string) => {
+    if (!fs.existsSync(jsonPath)) return;
+    try {
+      const parsed = JSON.parse(fs.readFileSync(jsonPath, 'utf-8'));
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        for (const prev of Object.values(parsed) as Array<Record<string, unknown>>) {
+          if (prev && typeof prev.text === 'string' && prev.text.trim().length >= 60) {
+            sourceCorpusTexts.push(prev.text);
+          }
+        }
+      }
+    } catch {
+      // Ignore malformed preview cache
+    }
+  };
+  loadPreviewTextsFromJson(path.join(runDir, 'stages', '01_research', 'output', 'pdf_previews.json'));
+  loadPreviewTextsFromJson(path.join(workspacePath, '_config', 'ingested_previews.json'));
+
+  const refsDir = path.join(workspacePath, 'bundle', 'references');
+  if (fs.existsSync(refsDir)) {
+    try {
+      for (const entry of fs.readdirSync(refsDir, { withFileTypes: true })) {
+        if (!entry.isFile() || !entry.name.endsWith('.md')) continue;
+        const rawRef = fs.readFileSync(path.join(refsDir, entry.name), 'utf-8');
+        const refDoc = parseOkfDocument(rawRef);
+        if (refDoc.frontmatter?.status === 'deprecated') continue;
+        const bodyWithoutFn = (refDoc.body || '').split(/^##\s+Footnotes\b/im)[0].trim();
+        if (bodyWithoutFn.length >= 60) {
+          sourceCorpusTexts.push(bodyWithoutFn);
+        }
+      }
+    } catch {
+      // Non-fatal if references directory cannot be scanned
+    }
+  }
+
+  // Load machine-verified open-licensed (`CC0`, `PD`, `CC-BY*`, `NLOD-2.0`) or `first-party` reference seeds
+  const { assets: verifiedRefAssets, rejected: rejectedRefAssets } =
+    loadVerifiedWorkspaceVisualReferences(workspacePath);
+  for (const rej of rejectedRefAssets) {
+    console.warn(`[Stage 3 License Firewall]: Blocked visual reference "${rej.file}" — ${rej.reason}`);
+  }
+
   interface VisualSlotSpec {
     slotId: string;
     moduleNumber: number;
@@ -89,6 +519,11 @@ export async function runStage3Flow(input: {
     slideCues: string;
     actionItem: string;
     caption: string;
+    diagram?: NormalizedA2uiFlowDiagram;
+    topologyGuidance: string;
+    groundedFacts: string[];
+    referenceImages: NanoBananaReferenceImageInput[];
+    referenceAttribution?: VisualReferenceAttribution;
     promptText: string;
   }
 
@@ -101,7 +536,12 @@ export async function runStage3Flow(input: {
     .map((h) => `- ${h}`)
     .join('\n');
 
-  const rawSlots: Omit<VisualSlotSpec, 'promptText'>[] = [
+  const rawSlots: Array<
+    Omit<
+      VisualSlotSpec,
+      'topologyGuidance' | 'groundedFacts' | 'referenceImages' | 'referenceAttribution' | 'promptText'
+    >
+  > = [
     {
       slotId: 'overview',
       moduleNumber: 0,
@@ -112,6 +552,7 @@ export async function runStage3Flow(input: {
       slideCues: overviewSlideCues,
       actionItem: '',
       caption: stage2Norm.title,
+      diagram: stage2Norm.overviewDiagram,
     },
     ...stage2Norm.modules.map((mod, idx) => {
       const slotNum = idx + 1;
@@ -136,11 +577,31 @@ export async function runStage3Flow(input: {
         slideCues: modCues,
         actionItem: mod.actionItem,
         caption: `${itemPrefix} ${mod.number || slotNum}: ${mod.title}`,
+        diagram: mod.diagram,
       };
     }),
   ];
 
   const slots: VisualSlotSpec[] = rawSlots.map((slot) => {
+    const topologyGuidance = buildTextFreeTopologyVisualGuidance(slot.diagram);
+    const groundedFacts = extractSpanGroundedVisualFactsForSlot({
+      slotQuery: `${slot.itemTitle} ${slot.subtitleOrBasis} ${slot.sceneFocus}`,
+      sourceCorpusTexts,
+      maxFacts: 3,
+    });
+    const groundedFactsBlock =
+      groundedFacts.length > 0
+        ? groundedFacts.map((f) => `- ${f}`).join('\n')
+        : '';
+
+    const matchingAssets = verifiedRefAssets.filter(
+      (a) => a.slots === '*' || (Array.isArray(a.slots) && a.slots.includes(slot.slotId))
+    );
+    const referenceImages: NanoBananaReferenceImageInput[] = matchingAssets
+      .slice(0, 2)
+      .map((a) => ({ mimeType: a.mimeType, dataBase64: a.dataBase64 }));
+    const referenceAttribution = matchingAssets[0]?.attribution;
+
     const fallbackTemplate = [
       'Generate a clean, professional editorial illustration without embedded text labels.',
       'Course / Deliverable: {{courseTitle}}',
@@ -149,7 +610,8 @@ export async function runStage3Flow(input: {
       '{{#if slideCues}}Key Visual Elements:\n{{slideCues}}{{/if}}',
       '{{#if actionItem}}Practical Action Context: {{actionItem}}{{/if}}',
     ].join('\n\n');
-    const renderedPromptText = renderPromptTemplate(contract.template || fallbackTemplate, {
+    const rawTpl = contract.template || '';
+    const renderedPromptText = renderPromptTemplate(rawTpl || fallbackTemplate, {
       courseTitle: stage2Norm.title,
       title: stage2Norm.title,
       subtitle: stage2Norm.subtitle,
@@ -166,6 +628,8 @@ export async function runStage3Flow(input: {
       sceneFocus: slot.sceneFocus,
       visualBrief: slot.sceneFocus,
       visualContext: workspaceLocale.visualContext || '',
+      topologyGuidance,
+      groundedFacts: groundedFactsBlock,
       narration: slot.narration,
       slideCues: slot.slideCues,
       bullets: slot.slideCues,
@@ -176,16 +640,45 @@ export async function runStage3Flow(input: {
       globalIdentity,
       workspaceContext,
     });
-    const hasExplicitVisualContextPlaceholder = /\{\{\s*visualContext\s*\}\}/.test(
-      contract.template || ''
-    );
-    const promptText =
+    const hasExplicitVisualContextPlaceholder = /\{\{\s*visualContext\s*\}\}/.test(rawTpl);
+    const hasExplicitTopologyPlaceholder = /\{\{\s*topologyGuidance\s*\}\}/.test(rawTpl);
+    const hasExplicitGroundedFactsPlaceholder = /\{\{\s*groundedFacts\s*\}\}/.test(rawTpl);
+
+    const extraLines: string[] = [];
+    if (
       workspaceLocale.hasCustomFile &&
       workspaceLocale.visualContext &&
       !hasExplicitVisualContextPlaceholder
-        ? `${renderedPromptText}\nRegional & Cultural Context: ${workspaceLocale.visualContext}`
+    ) {
+      extraLines.push(`Regional & Cultural Context: ${workspaceLocale.visualContext}`);
+    }
+    if (topologyGuidance && !hasExplicitTopologyPlaceholder) {
+      extraLines.push(topologyGuidance);
+    }
+    if (groundedFactsBlock && !hasExplicitGroundedFactsPlaceholder) {
+      extraLines.push(
+        `Grounded Physical & Empirical Details (translate visually into accurate scale, equipment, architecture, and environment — render strictly zero text or numbers on canvas):\n${groundedFactsBlock}`
+      );
+    }
+    if (referenceImages.length > 0) {
+      extraLines.push(
+        'Reference Image Guidance: Use the attached verified open-licensed / first-party reference image strictly for physical architectural proportions, terrain geometry, and structural layout — render a clean original text-free editorial illustration without copying watermarks, logos, or embedded labels.'
+      );
+    }
+
+    const promptText =
+      extraLines.length > 0
+        ? `${renderedPromptText}\n${extraLines.join('\n')}`
         : renderedPromptText;
-    return { ...slot, promptText };
+
+    return {
+      ...slot,
+      topologyGuidance,
+      groundedFacts,
+      referenceImages,
+      ...(referenceAttribution ? { referenceAttribution } : {}),
+      promptText,
+    };
   });
 
   const stage3Dir = path.join(runDir, 'stages', '03_visuals');
@@ -299,6 +792,7 @@ export async function runStage3Flow(input: {
         model: resolvedModel,
         aspectRatio,
         imageSize,
+        ...(slot.referenceImages.length > 0 ? { referenceImages: slot.referenceImages } : {}),
       });
 
       // Checkpoint 4 — Multimodal Visual Text-Leak QA Gate (`gemini-decision-1` `0` output tokens)
@@ -354,6 +848,7 @@ export async function runStage3Flow(input: {
                 model: resolvedModel,
                 aspectRatio,
                 imageSize,
+                ...(slot.referenceImages.length > 0 ? { referenceImages: slot.referenceImages } : {}),
               });
               regenerated = true;
               imgRes = {
@@ -404,6 +899,9 @@ export async function runStage3Flow(input: {
           bytes: imgRes.imageBuffer.length,
           aspectRatio,
           imageSize,
+          ...(slot.topologyGuidance ? { hasTopologyGuidance: true } : {}),
+          ...(slot.groundedFacts.length > 0 ? { groundedFactsCount: slot.groundedFacts.length } : {}),
+          ...(slot.referenceAttribution ? { referenceAttribution: slot.referenceAttribution } : {}),
         },
         thoughts: imgRes.thoughts.map((t) => `[${slot.slotId}] ${t}`),
         usage: imgRes.usage,

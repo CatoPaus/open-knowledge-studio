@@ -16656,6 +16656,201 @@ export async function runIcmSelfTests(): Promise<{ passed: number }> {
                 localIngestMatchBadge.includes('Page 2'),
               `P9.al aligns exact/fuzzy/claim spans with [Page N] + W3C selectors, drops charInterval===null hallucinations, bridges LangExtract .jsonl + local documents into strict OKF v0.3 references, and highlights grounded <mark> spans in Studio (verbatim=${JSON.stringify(verbatimHit)}, softHyphen=${JSON.stringify(softHyphenHit)}, lxOk=${lxIngestOk}, badge=${JSON.stringify(localIngestMatchBadge)})`
             );
+
+            // Phase P9.am: 3-Layer Enterprise-Safe Stage 3 Visual Grounding:
+            // 1. Text-free `FlowDiagram` spatial topology (`buildTextFreeTopologyVisualGuidance`),
+            // 2. Span-grounded physical/PDF facts (`extractSpanGroundedVisualFactsForSlot`),
+            // 3. Hard open-license / first-party firewall (`verifyVisualReferenceLicense`) + Studio `<figcaption>` attribution
+            const {
+              verifyVisualReferenceLicense,
+              buildTextFreeTopologyVisualGuidance,
+              extractSpanGroundedVisualFactsForSlot,
+            } = await import('../pipeline/stages-multimodal.js');
+
+            const licPd = verifyVisualReferenceLicense({
+              file: 'usgs.png',
+              license: 'US-Gov-PD',
+              author: 'USGS',
+              title: 'Valley Topographic Relief',
+            });
+            const licCcByOk = verifyVisualReferenceLicense({
+              file: 'map.png',
+              license: 'NLOD-2.0',
+              author: 'Kartverket',
+              title: 'Coastal Elevation Map',
+              sourceUrl: 'https://www.kartverket.no/map',
+            });
+            const licFirstPartyOk = verifyVisualReferenceLicense({
+              file: 'cad.png',
+              license: 'first-party',
+              owner: 'Terminal Engineering Team',
+              title: 'Jetty CAD Layout',
+            });
+            const licCcByMissingAuthor = verifyVisualReferenceLicense({
+              file: 'map.png',
+              license: 'CC-BY-4.0',
+              sourceUrl: 'https://example.org/img',
+            });
+            const licNoDerivBlocked = verifyVisualReferenceLicense({
+              file: 'photo.jpg',
+              license: 'CC-BY-ND-4.0',
+              author: 'Photographer',
+              sourceUrl: 'https://example.org/photo',
+            });
+            const licNonCommBlocked = verifyVisualReferenceLicense({
+              file: 'photo.jpg',
+              license: 'CC-BY-NC-4.0',
+              author: 'Photographer',
+              sourceUrl: 'https://example.org/photo',
+            });
+            const licUnlabeledBlocked = verifyVisualReferenceLicense({
+              file: 'scraped.jpg',
+            });
+            const licArtistImitationBlocked = verifyVisualReferenceLicense({
+              file: 'art.png',
+              license: 'CC0-1.0',
+              notes: 'Render in the style of a living illustrator',
+            });
+
+            const topoGuidance = buildTextFreeTopologyVisualGuidance({
+              direction: 'LR',
+              nodes: [
+                { id: 'J', title: 'Import Jetty (org.nr. 976673824)' },
+                { id: 'T', title: '12 Buffer Storage Tanks' },
+                { id: 'P', title: 'Subsea Pipeline (§ 14)' },
+              ],
+              edges: [
+                { from: 'J', to: 'T', label: 'Liquid CO2' },
+                { from: 'T', to: 'P', label: 'Export' },
+              ],
+            });
+
+            const slotVisualFacts = extractSpanGroundedVisualFactsForSlot({
+              slotQuery: 'Import jetty ship and buffer storage pressure at terminal',
+              sourceCorpusTexts: [
+                '[Page 4]\nOne dedicated ship per capture site carrying 7,500 m³ of LCO₂ at 13–15 barg pressure alongside the import jetty and 12 onshore buffer tanks.',
+              ],
+            });
+
+            // End-to-end Stage 3 dry-run verifying topology + PDF-span facts + verified NLOD-2.0 reference seed (while blocking CC-BY-ND)
+            const p9amTmp = fs.mkdtempSync(path.join(os.tmpdir(), 'oks-p9am-'));
+            let p9amPromptAssembled = '';
+            let p9amBlockedCount = 0;
+            try {
+              const ws = path.join(p9amTmp, 'workspace');
+              const prDir = path.join(p9amTmp, 'prompts');
+              const rId = 'visual-grounding-1797300000000';
+              const s1Out = path.join(ws, 'runs', rId, 'stages', '01_research', 'output');
+              const s2Out = path.join(ws, 'runs', rId, 'stages', '02_script', 'output');
+              const assetsDir = path.join(ws, 'assets');
+              fs.mkdirSync(s1Out, { recursive: true });
+              fs.mkdirSync(s2Out, { recursive: true });
+              fs.mkdirSync(assetsDir, { recursive: true });
+              fs.mkdirSync(prDir, { recursive: true });
+              fs.writeFileSync(
+                path.join(prDir, '03_visuals.md'),
+                '---\nmodel: gemini-nano-banana-3\noutput:\n  format: image\n  aspectRatio: "16:9"\n---\nEditorial scene: {{sceneFocus}}\n',
+                'utf-8'
+              );
+              // Minimal 1x1 PNG magic bytes
+              const png1x1 = Buffer.from(
+                'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+                'base64'
+              );
+              fs.writeFileSync(path.join(assetsDir, 'open_map.png'), png1x1);
+              fs.writeFileSync(path.join(assetsDir, 'nd_blocked.png'), png1x1);
+              fs.writeFileSync(
+                path.join(assetsDir, 'open_license_manifest.json'),
+                JSON.stringify({
+                  assets: [
+                    {
+                      file: 'open_map.png',
+                      slots: ['overview'],
+                      license: 'NLOD-2.0',
+                      author: 'National Mapping Agency',
+                      title: 'Coastal Elevation Orthophoto',
+                      sourceUrl: 'https://maps.example.gov/coastal',
+                    },
+                    {
+                      file: 'nd_blocked.png',
+                      slots: ['overview'],
+                      license: 'CC-BY-ND-4.0',
+                      author: 'Third Party',
+                      sourceUrl: 'https://example.com/nd',
+                    },
+                  ],
+                }),
+                'utf-8'
+              );
+              fs.writeFileSync(
+                path.join(s1Out, 'pdf_previews.json'),
+                JSON.stringify({
+                  'https://agency.example.gov/permit.pdf': {
+                    sha256: 'a'.repeat(64),
+                    byteLength: 1024,
+                    pageCount: 2,
+                    extractedChars: 180,
+                    truncated: false,
+                    isScannedImageOnly: false,
+                    text: '[Page 2]\nThe onshore terminal features twelve vertical insulated storage tanks standing 32 m tall beside a deepwater import jetty.',
+                  },
+                }),
+                'utf-8'
+              );
+              fs.writeFileSync(
+                path.join(s2Out, 'script_draft.json'),
+                JSON.stringify({
+                  title: 'Coastal Terminal Architecture',
+                  subtitle: 'Onshore storage tanks and deepwater import jetty',
+                  overviewVisualPrompt: 'Wide coastal terminal view',
+                  overviewDiagram: 'flowchart LR\n  A["Deepwater Import Jetty"] --> B["Vertical Insulated Tanks"]',
+                  trainingModules: [],
+                }),
+                'utf-8'
+              );
+
+              const { loadVerifiedWorkspaceVisualReferences } = await import(
+                '../pipeline/stages-multimodal.js'
+              );
+              const loadedRefs = loadVerifiedWorkspaceVisualReferences(ws);
+              p9amBlockedCount = loadedRefs.rejected.length;
+
+              await runStage3Flow({
+                workspaceRoot: ws,
+                runId: rId,
+                promptDir: prDir,
+                dryRun: true,
+              });
+              p9amPromptAssembled = fs.readFileSync(
+                path.join(ws, 'runs', rId, 'stages', '03_visuals', 'input', 'prompt_assembled.md'),
+                'utf-8'
+              );
+            } finally {
+              fs.rmSync(p9amTmp, { recursive: true, force: true });
+            }
+
+            assert(
+              licPd.allowed &&
+                licCcByOk.allowed &&
+                licCcByOk.attribution?.license === 'NLOD-2.0' &&
+                licFirstPartyOk.allowed &&
+                licFirstPartyOk.attribution?.owner === 'Terminal Engineering Team' &&
+                !licCcByMissingAuthor.allowed &&
+                !licNoDerivBlocked.allowed &&
+                !licNonCommBlocked.allowed &&
+                !licUnlabeledBlocked.allowed &&
+                !licArtistImitationBlocked.allowed &&
+                topoGuidance.includes('Import Jetty -> 12 Buffer Storage Tanks') &&
+                !topoGuidance.includes('976673824') &&
+                !topoGuidance.includes('§ 14') &&
+                slotVisualFacts.length === 1 &&
+                slotVisualFacts[0].includes('7,500 m³') &&
+                p9amBlockedCount === 1 &&
+                p9amPromptAssembled.includes('Deepwater Import Jetty -> Vertical Insulated Tanks') &&
+                p9amPromptAssembled.includes('twelve vertical insulated storage tanks standing 32 m tall') &&
+                p9amPromptAssembled.includes('Reference Image Guidance:'),
+              `P9.am enforces open-license/first-party firewall (blocking -ND/-NC/unlicensed/style-imitation), injects code-stripped FlowDiagram topology + PDF-span physical facts into Stage 3 prompts (topo=${JSON.stringify(topoGuidance)}, facts=${JSON.stringify(slotVisualFacts)}, blocked=${p9amBlockedCount})`
+            );
           }
         }
       }

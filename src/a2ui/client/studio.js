@@ -6401,6 +6401,36 @@
     }
   }
 
+  function appendVisualAttributionBadge(containerEl, attr) {
+    if (!containerEl || !attr || typeof attr !== "object" || !attr.license) return;
+    const span = document.createElement("span");
+    span.className = "a2ui-visual-ref-attribution";
+    span.style.display = "inline-block";
+    span.style.marginLeft = "8px";
+    span.style.fontSize = "11.5px";
+    const creditWho = String(attr.author || attr.owner || "").trim();
+    const titleStr = String(attr.title || "").trim();
+    const labelParts = [];
+    if (titleStr) labelParts.push(titleStr);
+    if (creditWho) labelParts.push(creditWho);
+    const labelCore = labelParts.length > 0 ? labelParts.join(" — ") + " " : "";
+    const licText = "(" + String(attr.license) + ")";
+    const prefixTxt = document.createTextNode("📐 Layout reference: " + labelCore);
+    span.appendChild(prefixTxt);
+    const sUrl = String(attr.sourceUrl || "").trim();
+    if (/^https?:\/\//i.test(sUrl)) {
+      const link = document.createElement("a");
+      link.href = sUrl;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      link.textContent = licText;
+      span.appendChild(link);
+    } else {
+      span.appendChild(document.createTextNode(licText));
+    }
+    containerEl.appendChild(span);
+  }
+
   function renderComponent(surface, comp, scopeData, scopePath, itemIndex) {
     const el = renderComponentNode(surface, comp, scopeData, scopePath, itemIndex);
     if (
@@ -6803,6 +6833,20 @@
           fig.style.display = "none";
         });
         fig.appendChild(img);
+        const heroAttr =
+          comp.id === "overview_hero_image" && surface && surface.dataModel
+            ? resolvePointer(surface.dataModel, "/stage2/overviewImageAttribution")
+            : null;
+        if (heroAttr && typeof heroAttr === "object" && heroAttr.license) {
+          const heroCap = document.createElement("figcaption");
+          heroCap.style.padding = "7px 12px";
+          heroCap.style.fontSize = "12px";
+          heroCap.style.color = "var(--text-muted)";
+          heroCap.style.borderTop = "1px solid var(--border)";
+          heroCap.style.background = "var(--surface-subtle)";
+          appendVisualAttributionBadge(heroCap, heroAttr);
+          fig.appendChild(heroCap);
+        }
         return fig;
       }
       img.style.maxWidth = "100%";
@@ -7158,6 +7202,9 @@
         figCap.style.background = "var(--surface-subtle)";
         figCap.textContent =
           "🎨 " + String(mod.imageCaption || itemLabel + (mod.number || idx + 1) + ": " + mod.title);
+        if (mod.imageAttribution && typeof mod.imageAttribution === "object" && mod.imageAttribution.license) {
+          appendVisualAttributionBadge(figCap, mod.imageAttribution);
+        }
         fig.appendChild(figCap);
         card.appendChild(fig);
       }

@@ -1511,6 +1511,13 @@ export interface NormalizedA2uiModule {
   visualPrompt?: string;
   imageUrl?: string;
   imageCaption?: string;
+  imageAttribution?: {
+    license: string;
+    title?: string;
+    author?: string;
+    owner?: string;
+    sourceUrl?: string;
+  };
   audioUrl?: string;
   audioVoices?: string;
 }

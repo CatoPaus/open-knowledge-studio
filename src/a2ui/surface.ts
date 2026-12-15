@@ -489,6 +489,13 @@ export function generateA2uiSurface(
   ): {
     overviewImageUrl: string;
     overviewImageCaption: string;
+    overviewImageAttribution?: {
+      license: string;
+      title?: string;
+      author?: string;
+      owner?: string;
+      sourceUrl?: string;
+    };
     overviewAudioUrl: string;
     overviewAudioVoices: string;
     discoveredMedia: DiscoveredRunMediaEntry[];
@@ -503,6 +510,9 @@ export function generateA2uiSurface(
     };
     let overviewImageUrl = '';
     let overviewImageCaption = norm.title || '';
+    let overviewImageAttribution:
+      | { license: string; title?: string; author?: string; owner?: string; sourceUrl?: string }
+      | undefined;
     let overviewAudioUrl = '';
     let overviewAudioVoices = '';
     if (!targetRunDir || !fs.existsSync(targetRunDir)) {
@@ -532,7 +542,17 @@ export function generateA2uiSurface(
       const resolveVisualSlot = (
         candidateBases: string[],
         slotMatchFn: (it: Record<string, any>) => boolean
-      ): { relUrl: string; caption?: string } | null => {
+      ): {
+        relUrl: string;
+        caption?: string;
+        referenceAttribution?: {
+          license: string;
+          title?: string;
+          author?: string;
+          owner?: string;
+          sourceUrl?: string;
+        };
+      } | null => {
         const mItem = manifestItems.find(slotMatchFn);
         const candidateFiles: string[] = [];
         if (mItem && typeof mItem.fileName === 'string' && mItem.fileName.trim()) {
@@ -548,9 +568,21 @@ export function generateA2uiSurface(
           if (fs.existsSync(full) && fs.statSync(full).isFile()) {
             const relUrl = `./stages/03_visuals/output/${fName}`;
             recordMedia({ relUrl, fullPath: full, kind: 'image' });
+            const rawAttr = mItem?.referenceAttribution;
+            const referenceAttribution =
+              rawAttr && typeof rawAttr === 'object' && typeof rawAttr.license === 'string'
+                ? {
+                    license: String(rawAttr.license),
+                    ...(typeof rawAttr.title === 'string' ? { title: rawAttr.title } : {}),
+                    ...(typeof rawAttr.author === 'string' ? { author: rawAttr.author } : {}),
+                    ...(typeof rawAttr.owner === 'string' ? { owner: rawAttr.owner } : {}),
+                    ...(typeof rawAttr.sourceUrl === 'string' ? { sourceUrl: rawAttr.sourceUrl } : {}),
+                  }
+                : undefined;
             return {
               relUrl,
               caption: typeof mItem?.caption === 'string' ? mItem.caption.trim() : undefined,
+              ...(referenceAttribution ? { referenceAttribution } : {}),
             };
           }
         }
@@ -564,6 +596,7 @@ export function generateA2uiSurface(
       if (ovVis) {
         overviewImageUrl = ovVis.relUrl;
         if (ovVis.caption) overviewImageCaption = ovVis.caption;
+        if (ovVis.referenceAttribution) overviewImageAttribution = ovVis.referenceAttribution;
       }
 
       norm.modules.forEach((mod, idx) => {
@@ -589,6 +622,7 @@ export function generateA2uiSurface(
         if (modVis) {
           mod.imageUrl = modVis.relUrl;
           if (modVis.caption) mod.imageCaption = modVis.caption;
+          if (modVis.referenceAttribution) mod.imageAttribution = modVis.referenceAttribution;
         }
       });
     }
@@ -688,6 +722,7 @@ export function generateA2uiSurface(
     return {
       overviewImageUrl,
       overviewImageCaption,
+      ...(overviewImageAttribution ? { overviewImageAttribution } : {}),
       overviewAudioUrl,
       overviewAudioVoices,
       discoveredMedia,
@@ -943,6 +978,9 @@ export function generateA2uiSurface(
         overviewHeading: rOverviewHeading,
         overviewImageUrl: rMedia.overviewImageUrl,
         overviewImageCaption: rMedia.overviewImageCaption,
+        ...(rMedia.overviewImageAttribution
+          ? { overviewImageAttribution: rMedia.overviewImageAttribution }
+          : {}),
         overviewAudioUrl: rMedia.overviewAudioUrl,
         overviewAudioVoices: rMedia.overviewAudioVoices,
         scriptBody: rOverviewBody,
@@ -1958,6 +1996,9 @@ export function generateA2uiSurface(
       overviewHeading: activeOverviewHeading,
       overviewImageUrl: activeMedia.overviewImageUrl,
       overviewImageCaption: activeMedia.overviewImageCaption,
+      ...(activeMedia.overviewImageAttribution
+        ? { overviewImageAttribution: activeMedia.overviewImageAttribution }
+        : {}),
       overviewAudioUrl: activeMedia.overviewAudioUrl,
       overviewAudioVoices: activeMedia.overviewAudioVoices,
       scriptBody: activeOverviewBody,

@@ -7,11 +7,17 @@ import { type InteractionUsageTelemetry, executeWithRetryAndFallback, getApiKey,
 import { type DecisionContentBlock, type DecisionQuestionSpec, evaluateDecisions } from './decisions.js';
 import { detectAbruptWavSpeechCutoff, detectMediaMimeAndExtension, extractNormalizedMono16PcmFromWav, parseWavMetadata, sliceWavTailSeconds, wrapPcm16InWavHeader } from './media.js';
 
+export interface NanoBananaReferenceImageInput {
+  mimeType: string;
+  dataBase64: string;
+}
+
 export interface NanoBananaImageRequestOptions {
   promptText: string;
   model?: string;
   aspectRatio?: string;
   imageSize?: string;
+  referenceImages?: NanoBananaReferenceImageInput[];
   store?: boolean;
   maxRetries?: number;
 }
@@ -38,12 +44,26 @@ export async function generateNanoBananaImageInteraction(
   const resolvedModel = (options.model || GEMINI_NANO_BANANA_MODEL).replace(/^googleai\//i, '');
   const maxRetries = options.maxRetries ?? 2;
 
+  const contentBlocks: Array<Record<string, unknown>> = [];
+  if (Array.isArray(options.referenceImages)) {
+    for (const refImg of options.referenceImages) {
+      if (refImg?.dataBase64 && refImg?.mimeType) {
+        contentBlocks.push({
+          type: 'image',
+          mime_type: refImg.mimeType,
+          data: refImg.dataBase64,
+        });
+      }
+    }
+  }
+  contentBlocks.push({ type: 'text', text: options.promptText });
+
   const requestBody: Record<string, any> = {
     model: resolvedModel,
     input: [
       {
         type: 'user_input',
-        content: [{ type: 'text', text: options.promptText }],
+        content: contentBlocks,
       },
     ],
     response_format: {
