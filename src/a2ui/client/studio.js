@@ -10050,6 +10050,13 @@
       }
     });
     if (!weights.size) return null;
+    const stemWeights = new Map();
+    weights.forEach(function (info, norm) {
+      if (!info.num && norm.length >= 9) {
+        const s8 = norm.slice(0, 8);
+        if (!stemWeights.has(s8)) stemWeights.set(s8, { norm: norm, w: info.w * 0.75 });
+      }
+    });
     const anchors = [];
     weights.forEach(function (_v, norm) {
       const hits = lookup.get(norm) || [];
@@ -10057,6 +10064,12 @@
         for (let i = 0; i < hits.length; i++) anchors.push(hits[i]);
       }
     });
+    if (stemWeights.size > 0) {
+      for (let si = 0; si < sToks.length; si++) {
+        const sn = sToks[si].norm;
+        if (sn.length >= 9 && !weights.has(sn) && stemWeights.has(sn.slice(0, 8))) anchors.push(si);
+      }
+    }
     if (!anchors.length) return null;
     anchors.sort(function (a, b) { return a - b; });
     const winSpan = Math.min(34, Math.max(12, cToks.length * 2 + 6));
@@ -10078,7 +10091,12 @@
           break;
         }
         let mk = weights.has(sToks[idx].norm) ? sToks[idx].norm : null;
+        let stemW = null;
         let extra = 0;
+        if (!mk && sToks[idx].norm.length >= 9) {
+          const sh = stemWeights.get(sToks[idx].norm.slice(0, 8));
+          if (sh) { mk = sh.norm; stemW = sh.w; }
+        }
         if (!mk && /^\d{1,4}$/.test(sToks[idx].norm)) {
           let acc = sToks[idx].norm;
           for (let k = 1; k <= 3 && idx + k < we; k++) {
@@ -10093,14 +10111,16 @@
         if (!seen.has(mk)) {
           seen.add(mk);
           const info = weights.get(mk);
-          score += info.w;
+          score += stemW !== null ? stemW : info.w;
           if (info.num) numM++;
         }
       }
       if (fIdx === -1 || lIdx < fIdx) continue;
       const dm = seen.size;
       if (!(dm >= 3 || (numM >= 1 && dm >= 2) || (cToks.length <= 2 && dm === cToks.length))) continue;
-      const wsScore = score * (1 + Math.min(0.25, dm / Math.max(4, lIdx - fIdx + 1)));
+      const winRaw = src.slice(sToks[fIdx].start, Math.min(src.length, sToks[lIdx].end + 40));
+      const tocPen = /\.{5,}/.test(winRaw) ? 0.55 : 1.0;
+      const wsScore = score * (1 + Math.min(0.25, dm / Math.max(4, lIdx - fIdx + 1))) * tocPen;
       if (!bestWin || wsScore > bestWin.score) {
         bestWin = { score: wsScore, fIdx: fIdx, lIdx: lIdx };
       }

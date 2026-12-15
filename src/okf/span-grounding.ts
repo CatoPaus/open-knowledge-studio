@@ -767,11 +767,29 @@ export function alignSpanToSource(
   }
   if (weightByNorm.size === 0 || totalQueryWeight <= 0) return null;
 
+  const prefixWeightByStem = new Map<string, { norm: string; weight: number }>();
+  for (const [norm, info] of weightByNorm) {
+    if (!info.isNumeric && norm.length >= 9) {
+      const stem8 = norm.slice(0, 8);
+      if (!prefixWeightByStem.has(stem8)) {
+        prefixWeightByStem.set(stem8, { norm, weight: info.weight * 0.75 });
+      }
+    }
+  }
+
   const hitIndices: number[] = [];
   for (const [norm] of weightByNorm) {
     const positions = lookup.get(norm) || [];
     if (positions.length > 120) continue;
     for (const p of positions) hitIndices.push(p);
+  }
+  if (prefixWeightByStem.size > 0) {
+    for (let si = 0; si < sourceTokens.length; si++) {
+      const stNorm = sourceTokens[si].norm;
+      if (stNorm.length >= 9 && !weightByNorm.has(stNorm) && prefixWeightByStem.has(stNorm.slice(0, 8))) {
+        hitIndices.push(si);
+      }
+    }
   }
   if (hitIndices.length === 0) return null;
   hitIndices.sort((a, b) => a - b);
@@ -809,7 +827,15 @@ export function alignSpanToSource(
         break;
       }
       let matchedKey: string | null = weightByNorm.has(tok.norm) ? tok.norm : null;
+      let stemWeightOverride: number | null = null;
       let extraEndOffset = 0;
+      if (!matchedKey && tok.norm.length >= 9) {
+        const stemHit = prefixWeightByStem.get(tok.norm.slice(0, 8));
+        if (stemHit) {
+          matchedKey = stemHit.norm;
+          stemWeightOverride = stemHit.weight;
+        }
+      }
       if (!matchedKey && /^\d{1,4}$/.test(tok.norm)) {
         let acc = tok.norm;
         for (let k = 1; k <= 3 && idx + k < wEnd; k++) {
@@ -828,7 +854,7 @@ export function alignSpanToSource(
       if (!seen.has(matchedKey)) {
         seen.add(matchedKey);
         const info = weightByNorm.get(matchedKey)!;
-        score += info.weight;
+        score += stemWeightOverride ?? info.weight;
         if (info.isNumeric) numericMatches++;
       }
     }
@@ -843,7 +869,12 @@ export function alignSpanToSource(
 
     const spanToks = lastIdx - firstIdx + 1;
     const compactnessBonus = 1 + Math.min(0.25, distinctMatches / Math.max(4, spanToks));
-    const weightedScore = score * compactnessBonus;
+    const windowRawSlice = sourceText.slice(
+      sourceTokens[firstIdx].start,
+      Math.min(sourceText.length, sourceTokens[lastIdx].end + 40)
+    );
+    const tocLeaderPenalty = /\.{5,}/.test(windowRawSlice) ? 0.55 : 1.0;
+    const weightedScore = score * compactnessBonus * tocLeaderPenalty;
 
     if (!bestWin || weightedScore > bestWin.score) {
       bestWin = {
