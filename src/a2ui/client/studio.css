@@ -1764,6 +1764,30 @@ li > .dr-cite-drawer {
 .a2ui-pdf-claims-list li {
   margin-bottom: 4px;
 }
+.a2ui-pdf-claims-list li.a2ui-pdf-claim-item {
+  cursor: pointer;
+  padding: 3px 6px;
+  border-radius: 5px;
+  transition: background 0.14s ease;
+}
+.a2ui-pdf-claims-list li.a2ui-pdf-claim-item:hover {
+  background: var(--bg);
+}
+.a2ui-pdf-claims-list li.a2ui-pdf-claim-item.active-claim {
+  background: rgba(250, 204, 21, 0.2);
+  font-weight: 600;
+}
+.src-chip.span-grounded {
+  background: rgba(16, 185, 129, 0.14);
+  color: #047857;
+  border: 1px solid rgba(16, 185, 129, 0.36);
+  font-weight: 600;
+}
+[data-theme="dark"] .src-chip.span-grounded {
+  background: rgba(16, 185, 129, 0.2);
+  color: #6ee7b7;
+  border-color: rgba(52, 211, 153, 0.42);
+}
 .a2ui-pdf-search-bar {
   display: flex;
   align-items: center;
@@ -1803,4 +1827,10 @@ li > .dr-cite-drawer {
 .a2ui-pdf-mark.active-match {
   outline: 2px solid var(--link);
   background: rgba(250, 204, 21, 0.72);
+}
+.a2ui-pdf-mark.a2ui-pdf-span-grounded {
+  background: rgba(250, 204, 21, 0.55);
+  box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.65);
+  border-radius: 4px;
+  padding: 1px 3px;
 }

@@ -349,6 +349,24 @@ Because the ICM state lives in plain Markdown and JSON files on disk (`workspace
    ```
    *(Compares [`specification/UPSTREAM_LOCK.json`](./specification/UPSTREAM_LOCK.json) against `RinDig/Interpretable-Context-Methodology`, `open-knowledge-format/open-knowledge-format`, and `google/A2UI` so new protocol releases or upstream convention updates are detected deterministically.)*
 
+### Private Document & `google/langextract` Span-Grounded Ingestion (`cli:ingest`)
+
+To ground Stage 1 research in **private offline PDFs, contracts, SOPs, Markdown specs**, or existing Python **[`google/langextract`](https://github.com/google/langextract)** (`AnnotatedDocument` `.jsonl` / `.json`) exports before running Stage 1, run `npm run cli:ingest`:
+
+```bash
+# 1. Preview chunking plan on a private PDF or folder at 0 token cost (--dry-run)
+npm run cli:ingest -- ./docs/engineering_spec.pdf --dry-run
+
+# 2. Extract verbatim character-grounded spans via Gemini 4 + DP Token-LCS alignment
+#    (any non-verbatim hallucination with charInterval === null is dropped automatically)
+npm run cli:ingest -- ./docs/engineering_spec.pdf --title "Engineering Spec v4.2" --focus "Safety limits and pressure ratings"
+
+# 3. Bridge an existing Python google/langextract .jsonl export at 0 LLM tokens (<50ms)
+npm run cli:ingest -- ./extractions.jsonl --title "Clinical Protocol Extractions"
+```
+
+Every verified span is written into `workspace/bundle/references/<slug>.md` (`type: Reference`, `status: stable`, RFC 5147 `#char=<start>,<end>`, `x-char-interval`, `x-page`, `x-quote`, `x-content-sha256`) and cached in `workspace/_config/ingested_previews.json` so clicking any citation in `a2ui.html` **auto-jumps straight to `[Page N]` and highlights the exact `<mark>` character span**.
+
 ### Multimodal Stage Expansion (`cli:stage3`, `cli:stage4`, `gemini-nano-banana-3`, `gemini-3.8-flash-tts`, Open-TTS & `gemini-api` CLI)
 `src/pipeline/` and `src/interactions/` ship with pre-wired Phase 4 multimodal runners (`runStage3Flow` / `npm run cli:stage3` with `visualQa: true` `gemini-decision-1` scribble gating, and single- or semantic dual-speaker `runStage4Flow` / `npm run cli:stage4` with `/v1beta/voices` persona locking + `ttsProvider: "http"` regional Open-TTS support), Layer 3 `workspace/_config/locale.json` prosody normalization (`prepareTextForStudioTts`), magic-byte binary MIME/extension detection (`detectMediaMimeAndExtension`), and automatic A2UI v1.0 media hydration (`overview_hero_image`, `ModuleCarousel` `16:9` figures, and `SpeechPlayer` studio `<audio>` controls — keeping lossless `1K` JPEG/PNG and `24 kHz` PCM16 WAV masters untouched on disk while non-destructively compacting inline media inside `a2ui_studio.html` to `< 15 MB` via `image/webp` + `audio/mpeg` when `ffmpeg` is on `PATH`, falling back transparently to raw JPEG/WAV inlining when absent, and keeping `a2ui_surface.json` lightweight). Simply add `prompts/03_visuals.md` (`output.format: image`, `visualQa: true`) or `prompts/04_audio.md` (`output.format: audio`, using `voice` for single-speaker or `dialogueMode: "semantic"` + `primaryVoice`/`secondaryVoice` for dual-speaker studio narration) and run:
 ```bash

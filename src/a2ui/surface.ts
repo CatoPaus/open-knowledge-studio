@@ -2061,9 +2061,7 @@ export function generateA2uiSurface(
 
   const activeRunKey = resolvedRunId || 'workspace';
   const pdfPreviewsByUrl: Record<string, PdfVerificationPreview> = {};
-  const collectRunPdfPreviews = (rDir: string) => {
-    if (!rDir) return;
-    const pPath = path.join(rDir, 'stages', '01_research', 'output', 'pdf_previews.json');
+  const mergePreviewsJsonFile = (pPath: string) => {
     if (!fs.existsSync(pPath)) return;
     try {
       const rawMap = JSON.parse(fs.readFileSync(pPath, 'utf-8'));
@@ -2075,8 +2073,13 @@ export function generateA2uiSurface(
         }
       }
     } catch {
-      // Ignore malformed pdf_previews.json cache
+      // Ignore malformed preview cache
     }
+  };
+  mergePreviewsJsonFile(path.join(workspaceRoot, '_config', 'ingested_previews.json'));
+  const collectRunPdfPreviews = (rDir: string) => {
+    if (!rDir) return;
+    mergePreviewsJsonFile(path.join(rDir, 'stages', '01_research', 'output', 'pdf_previews.json'));
   };
   if (fs.existsSync(runsRoot)) {
     for (const d of fs.readdirSync(runsRoot, { withFileTypes: true })) {

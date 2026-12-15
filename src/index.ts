@@ -6,7 +6,7 @@ import { hydrateWorkspacePdfPreviews, inferSourceMimeTypeFromUrl, normalizeCanon
 import { generateBundleVisualization } from './viz/index.js';
 import { closeActiveA2uiPingPongListener, generateA2uiSurface, openFileInSystemBrowser, startA2uiPingPongListener } from './a2ui/index.js';
 import { checkOkfBundleDrift, checkUpstreamSpecs, formatIcmPipelineStatus, formatIcmWorkspaceValidation, formatOkfBundleDrift, formatOkfBundleInventory, getIcmPipelineStatus, getOkfBundleInventory, validateIcmWorkspace } from './ops/index.js';
-import { resolveStage1PublicGapsFlow, runStage1Flow, runStage2Flow, runStage3Flow, runStage4Flow, verifyOkfConcept } from './pipeline/index.js';
+import { ingestCorpusToOkfBundle, resolveStage1PublicGapsFlow, runStage1Flow, runStage2Flow, runStage3Flow, runStage4Flow, verifyOkfConcept } from './pipeline/index.js';
 
 export * from './interactions/index.js';
 export * from './okf/index.js';
@@ -33,6 +33,7 @@ if (
   process.argv.includes('--validate-icm') ||
   process.argv.includes('--check-drift') ||
   process.argv.includes('--inventory') ||
+  process.argv.includes('--ingest') ||
   process.argv.includes('--cli') ||
   process.argv.includes('--stage1') ||
   process.argv.includes('--stage2') ||
@@ -141,6 +142,71 @@ if (
         console.log(JSON.stringify(report, null, 2));
       } else {
         console.log(formatOkfBundleInventory(report));
+      }
+      return;
+    }
+
+    if (process.argv.includes('--ingest')) {
+      const ingIdx = process.argv.indexOf('--ingest');
+      const tail = process.argv.slice(ingIdx + 1);
+      const readFlag = (flag: string): string | undefined => {
+        const idx = tail.indexOf(flag);
+        return idx !== -1 && tail[idx + 1] && !tail[idx + 1].startsWith('--')
+          ? tail[idx + 1]
+          : undefined;
+      };
+      const valuedFlags = new Set([
+        '--workspace',
+        '--bundle',
+        '--title',
+        '--source-url',
+        '--focus',
+        '--slug',
+        '--tags',
+      ]);
+      let inputTarget: string | undefined;
+      for (let i = 0; i < tail.length; i++) {
+        if (valuedFlags.has(tail[i])) {
+          i++;
+          continue;
+        }
+        if (tail[i].startsWith('--')) continue;
+        inputTarget = tail[i];
+        break;
+      }
+      if (!inputTarget) {
+        console.error(
+          'Usage: npm run cli:ingest -- <file-or-dir|.jsonl|.pdf|.md|.txt|.html> [--title "<Title>"] [--source-url "<URI>"] [--focus "<Extraction goal>"] [--slug <slug>] [--tags tag1,tag2] [--offline] [--dry-run] [--json]'
+        );
+        process.exit(1);
+      }
+      const rawTags = readFlag('--tags');
+      const report = await ingestCorpusToOkfBundle({
+        inputPath: inputTarget,
+        workspaceRoot: readFlag('--workspace'),
+        bundleRoot: readFlag('--bundle'),
+        title: readFlag('--title'),
+        sourceUrl: readFlag('--source-url'),
+        promptInstructions: readFlag('--focus'),
+        slug: readFlag('--slug'),
+        tags: rawTags
+          ? rawTags
+              .split(',')
+              .map((t) => t.trim())
+              .filter(Boolean)
+          : undefined,
+        dryRun: process.argv.includes('--dry-run'),
+        offlineDeterministic: process.argv.includes('--offline'),
+      });
+      if (process.argv.includes('--json')) {
+        console.log(JSON.stringify(report, null, 2));
+      } else {
+        console.log(
+          `[OKS Corpus Ingest (${report.mode})]: ${report.filesProcessed} file(s), ${report.groundedExtractions}/${report.totalCandidateExtractions} spans grounded (${report.droppedUngroundedExtractions} ungrounded dropped), ${report.chunksPlanned} chunk(s), ${report.tokensUsed} tokens.`
+        );
+        for (const p of report.referencePathsWritten) {
+          console.log(`  -> ${p}`);
+        }
       }
       return;
     }

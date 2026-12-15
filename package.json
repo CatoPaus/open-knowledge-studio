@@ -31,6 +31,7 @@
     "cli:validate-icm": "node bin/oks.mjs --validate-icm",
     "cli:drift": "node bin/oks.mjs --check-drift",
     "cli:inventory": "node bin/oks.mjs --inventory",
+    "cli:ingest": "node --env-file-if-exists=.env.local bin/oks.mjs --ingest",
     "test": "node bin/oks.mjs --test",
     "spec:check": "node bin/oks.mjs --spec-check",
     "typecheck": "npx tsc --noEmit",

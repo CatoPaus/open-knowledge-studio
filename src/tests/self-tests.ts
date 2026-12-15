@@ -16290,6 +16290,372 @@ export async function runIcmSelfTests(): Promise<{ passed: number }> {
                 p9akProsody.includes('kulturkriterium tre'),
               `P9.ak parses tight quoted Mermaid inline edges, strips ?ref=<domain> while keeping ?ref=main, and expands AVD / parcel slashes / 2026-kroner / Roman division-criterion numerals (mermaid=${JSON.stringify(tightMermaid)}, refClean=${cleanedRefDomain}, prosody=${JSON.stringify(p9akProsody)})`
             );
+
+            // Phase P9.al: DP + Token-LCS character-span grounding (`span-grounding.ts`), W3C TextQuoteSelector / RFC 5147 / WICG `#:~:text=`,
+            // `cli:ingest` (`ingestCorpusToOkfBundle`) LangExtract `.jsonl` + local corpus bridge, and Studio `<mark>` grounded span auto-jump
+            const {
+              isBlankOrInvisibleSpan,
+              alignSpanToSource,
+              buildTextFragmentUrl,
+              auditOkfQuoteSpanGrounding,
+            } = await import('../okf/span-grounding.js');
+            const { ingestCorpusToOkfBundle } = await import('../pipeline/ingest.js');
+
+            const samplePagedSource = [
+              '[Page 1]',
+              'Northern Lights JV DA (org.nr. 976 673 824) opererer mottaks\u00ADterminalen i Øygarden kommune.',
+              '',
+              '[Page 2]',
+              'Fase 1 har en designkapasitet på 1,5 MtCO₂ per år, mens Fase 2 utvider lagringskapasiteten til minst 5,0 MtCO₂ per år innen 2028.',
+            ].join('\n');
+
+            const verbatimHit = alignSpanToSource(
+              'Fase 1 har en designkapasitet på 1.5 MtCO2 per år',
+              samplePagedSource,
+              { mode: 'verbatim' }
+            );
+            const softHyphenHit = alignSpanToSource(
+              'org.nr. 976673824 opererer mottaksterminalen i Øygarden',
+              samplePagedSource,
+              { mode: 'verbatim' }
+            );
+            const hallucinatedMiss = alignSpanToSource(
+              'Fase 3 utvider kapasiteten til 25,0 MtCO2 per år i Stavanger',
+              samplePagedSource,
+              { mode: 'verbatim' }
+            );
+            const claimEvidenceHit = alignSpanToSource(
+              'I Fase 2 økes lagringskapasiteten i Øygarden til 5,0 MtCO2 per år innen 2028.[^s1]',
+              samplePagedSource,
+              { mode: 'claim' }
+            );
+            const fragUrl = buildTextFragmentUrl(
+              'https://example.gov/report',
+              'Fase 1, Fase 2 - 5,0 MtCO2'
+            );
+            const preservedArchiveFragUrl = buildTextFragmentUrl(
+              'https://api.lovdata.no/v1/publicData/get/gjeldende-lover.tar.bz2#nl-19780609-050.xml',
+              'Kulturminneloven'
+            );
+
+            const quoteAuditDoc = parseOkfDocument(
+              [
+                '---',
+                'type: Research',
+                'title: Span Audit Check',
+                'status: draft',
+                'sources:',
+                '  - id: s1',
+                '    resource: urn:oks:source:ccs-doc',
+                '    x-quote: "designkapasitet på 1,5 MtCO₂ per år"',
+                '  - id: s2',
+                '    resource: urn:oks:source:ccs-doc',
+                '    x-quote: "totally fabricated quote absent from document"',
+                '---',
+                'Body claim.[^s1] Second claim.[^s2]',
+                '',
+                '[^s1]: Doc 1',
+                '[^s2]: Doc 2',
+              ].join('\n')
+            );
+            const quoteAudit = auditOkfQuoteSpanGrounding(quoteAuditDoc, {
+              'urn:oks:source:ccs-doc': samplePagedSource,
+            });
+
+            const p9alTmp = fs.mkdtempSync(path.join(os.tmpdir(), 'oks-p9al-'));
+            let lxIngestOk = false;
+            let localIngestModalHtml = '';
+            let localIngestMatchBadge = '';
+            try {
+              const wsDir = path.join(p9alTmp, 'workspace');
+              const bundleDir = path.join(wsDir, 'bundle');
+              fs.mkdirSync(path.join(bundleDir, 'references'), { recursive: true });
+              fs.writeFileSync(
+                path.join(bundleDir, 'index.md'),
+                '---\nokf_version: "0.3"\n---\n# Bundle Index\n',
+                'utf-8'
+              );
+
+              // 1. LangExtract .jsonl bridge (2 grounded + 1 hallucinated char_interval: null)
+              const lxJsonlPath = path.join(p9alTmp, 'extractions.jsonl');
+              const lxDoc = {
+                document_id: 'ccs-safety-spec',
+                title: 'CCS Terminal Pressure Specification',
+                text: samplePagedSource,
+                extractions: [
+                  {
+                    extraction_class: 'capacity',
+                    extraction_text: '1,5 MtCO₂ per år',
+                    char_interval: {
+                      start_pos: samplePagedSource.indexOf('1,5 MtCO₂ per år'),
+                      end_pos:
+                        samplePagedSource.indexOf('1,5 MtCO₂ per år') +
+                        '1,5 MtCO₂ per år'.length,
+                    },
+                    attributes: { phase: 1 },
+                  },
+                  {
+                    extraction_class: 'entity',
+                    extraction_text: '976 673 824',
+                    char_interval: {
+                      start_pos: samplePagedSource.indexOf('976 673 824'),
+                      end_pos:
+                        samplePagedSource.indexOf('976 673 824') + '976 673 824'.length,
+                    },
+                  },
+                  {
+                    extraction_class: 'hallucination',
+                    extraction_text: 'Unverified example from few-shot prompt',
+                    char_interval: null,
+                  },
+                ],
+              };
+              fs.writeFileSync(lxJsonlPath, JSON.stringify(lxDoc) + '\n', 'utf-8');
+
+              const lxRes = await ingestCorpusToOkfBundle({
+                inputPath: lxJsonlPath,
+                workspaceRoot: wsDir,
+                bundleRoot: bundleDir,
+              });
+
+              // 2. Local offline document deterministic span ingestion + A2UI Studio `<mark>` auto-jump
+              const localMdPath = path.join(p9alTmp, 'terminal_sop.txt');
+              fs.writeFileSync(localMdPath, samplePagedSource, 'utf-8');
+              const localRes = await ingestCorpusToOkfBundle({
+                inputPath: localMdPath,
+                workspaceRoot: wsDir,
+                bundleRoot: bundleDir,
+                title: 'Øygarden Terminal SOP',
+                slug: 'oygarden-terminal-sop',
+                offlineDeterministic: true,
+              });
+
+              const strictBundleCheck = validateOkfBundle(bundleDir, { strict: true });
+
+              // Build a minimal Stage 1 run citing `urn:oks:source:oygarden-terminal-sop` to verify Studio `<mark>` span highlight
+              const runId = 'span-highlight-run';
+              const s1Dir = path.join(wsDir, 'runs', runId, 'stages', '01_research', 'output');
+              fs.mkdirSync(s1Dir, { recursive: true });
+              fs.writeFileSync(
+                path.join(s1Dir, 'research_summary.md'),
+                [
+                  '---',
+                  'type: Research',
+                  'title: Span Highlight Run',
+                  'status: draft',
+                  'generated:',
+                  '  by: oks-test/1.0',
+                  '  at: "2026-12-15T08:00:00Z"',
+                  'sources:',
+                  '  - id: sop-1',
+                  '    resource: "urn:oks:source:oygarden-terminal-sop#char=113,240"',
+                  '    title: "Øygarden Terminal SOP (Page 2)"',
+                  '    mime_type: application/pdf',
+                  '---',
+                  '# Span Highlight Run',
+                  '',
+                  'Fase 2 utvider lagringskapasiteten til minst 5,0 MtCO₂ per år innen 2028.[^sop-1]',
+                  '',
+                  '[^sop-1]: Øygarden Terminal SOP (urn:oks:source:oygarden-terminal-sop#char=113,240)',
+                ].join('\n'),
+                'utf-8'
+              );
+
+              const surfRes = generateA2uiSurface(runId, {
+                workspaceRoot: wsDir,
+                bundleRoot: bundleDir,
+              });
+              const studioHtml = fs.readFileSync(surfRes.htmlOutputPath, 'utf-8');
+              const vmMod = await import('node:vm');
+              const scripts = Array.from(
+                studioHtml.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi),
+                (m) => m[1]
+              );
+              const verifyBtns: any[] = [];
+              const elsById: Record<string, any> = {};
+              const mkDomEl = (tag: string): any => {
+                const el: any = {
+                  tagName: tag.toUpperCase(),
+                  className: '',
+                  textContent: '',
+                  innerHTML: '',
+                  hidden: false,
+                  style: {},
+                  dataset: {},
+                  attributes: {} as Record<string, string>,
+                  children: [] as any[],
+                  _listeners: {} as Record<string, Function[]>,
+                  classList: {
+                    add() {},
+                    remove() {},
+                    toggle() {},
+                    contains() {
+                      return false;
+                    },
+                  },
+                  setAttribute(k: string, v: string) {
+                    this.attributes[k] = String(v);
+                  },
+                  getAttribute(k: string) {
+                    return this.attributes[k] ?? null;
+                  },
+                  removeAttribute(k: string) {
+                    delete this.attributes[k];
+                  },
+                  appendChild(c: any) {
+                    if (c) {
+                      this.children.push(c);
+                      c.parentNode = this;
+                      if (
+                        typeof c.className === 'string' &&
+                        c.className.includes('okf-verify-pdf-btn')
+                      ) {
+                        verifyBtns.push(c);
+                      }
+                    }
+                    return c;
+                  },
+                  replaceChildren(...kids: any[]) {
+                    this.children = kids;
+                  },
+                  removeChild(c: any) {
+                    const idx = this.children.indexOf(c);
+                    if (idx >= 0) this.children.splice(idx, 1);
+                    return c;
+                  },
+                  insertBefore(c: any) {
+                    this.children.push(c);
+                    return c;
+                  },
+                  addEventListener(ev: string, fn: Function) {
+                    this._listeners[ev] = this._listeners[ev] || [];
+                    this._listeners[ev].push(fn);
+                  },
+                  removeEventListener() {},
+                  click() {
+                    for (const fn of this._listeners.click || []) fn({ preventDefault() {}, stopPropagation() {} });
+                  },
+                  focus() {},
+                  select() {},
+                  scrollIntoView() {},
+                  querySelector() {
+                    return null;
+                  },
+                  querySelectorAll() {
+                    return [];
+                  },
+                  getBoundingClientRect() {
+                    return { top: 0, left: 0, width: 800, height: 600 };
+                  },
+                };
+                return el;
+              };
+              const docMock: any = {
+                documentElement: mkDomEl('html'),
+                head: mkDomEl('head'),
+                body: mkDomEl('body'),
+                createElement: mkDomEl,
+                createElementNS: (_ns: string, t: string) => mkDomEl(t),
+                createTextNode: (txt: string) => ({ nodeType: 3, textContent: String(txt) }),
+                createDocumentFragment: () => mkDomEl('frag'),
+                getElementById: (id: string) => elsById[id] || (elsById[id] = mkDomEl('div')),
+                querySelector: () => null,
+                querySelectorAll: () => [],
+                addEventListener() {},
+                execCommand: () => true,
+              };
+              const winMock: any = {
+                document: docMock,
+                navigator: {},
+                location: { href: 'https://catopaus.github.io/test/', protocol: 'https:' },
+                localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+                matchMedia: () => ({ matches: false, addEventListener() {} }),
+                addEventListener() {},
+                requestAnimationFrame: (fn: Function) => fn(),
+                URL: { createObjectURL: () => 'blob:test', revokeObjectURL() {} },
+              };
+              winMock.window = winMock;
+              winMock.globalThis = winMock;
+              const ctx = vmMod.createContext({
+                window: winMock,
+                document: docMock,
+                navigator: winMock.navigator,
+                location: winMock.location,
+                localStorage: winMock.localStorage,
+                console,
+                setTimeout: (fn: Function) => {
+                  fn();
+                  return 1;
+                },
+                clearTimeout() {},
+                URL: winMock.URL,
+                Blob,
+                Uint8Array,
+                ArrayBuffer,
+                encodeURIComponent,
+                decodeURIComponent,
+                Math,
+                Date,
+                JSON,
+                Object,
+                Array,
+                String,
+                Number,
+                Boolean,
+                RegExp,
+                Map,
+                Set,
+                Promise,
+                Error,
+              });
+              for (const sc of scripts) vmMod.runInContext(sc, ctx);
+              if (verifyBtns.length > 0) {
+                verifyBtns[0].click();
+                localIngestModalHtml = String(elsById['a2ui-pdf-text-pane']?.innerHTML || '');
+                localIngestMatchBadge = String(elsById['a2ui-pdf-match-count']?.textContent || '');
+              }
+
+              lxIngestOk =
+                lxRes.mode === 'langextract-jsonl' &&
+                lxRes.totalCandidateExtractions === 3 &&
+                lxRes.groundedExtractions === 2 &&
+                lxRes.droppedUngroundedExtractions === 1 &&
+                localRes.mode === 'local-document-deterministic' &&
+                localRes.groundedExtractions >= 1 &&
+                strictBundleCheck.passed &&
+                strictBundleCheck.errors === 0 &&
+                strictBundleCheck.warnings === 0;
+            } finally {
+              fs.rmSync(p9alTmp, { recursive: true, force: true });
+            }
+
+            assert(
+              isBlankOrInvisibleSpan(' \u200B\uFEFF\u00AD\t ') &&
+                !isBlankOrInvisibleSpan('CO₂') &&
+                verbatimHit !== null &&
+                verbatimHit.pageNumber === 2 &&
+                verbatimHit.exactText === 'Fase 1 har en designkapasitet på 1,5 MtCO₂ per år' &&
+                verbatimHit.rfc5147Fragment.startsWith('char=') &&
+                verbatimHit.quoteSelector.type === 'TextQuoteSelector' &&
+                softHyphenHit !== null &&
+                softHyphenHit.pageNumber === 1 &&
+                hallucinatedMiss === null &&
+                claimEvidenceHit !== null &&
+                claimEvidenceHit.pageNumber === 2 &&
+                claimEvidenceHit.exactText.includes('5,0 MtCO₂ per år') &&
+                fragUrl.includes('#:~:text=') &&
+                fragUrl.includes('%2C') &&
+                fragUrl.includes('%2D') &&
+                preservedArchiveFragUrl.endsWith('#nl-19780609-050.xml') &&
+                quoteAudit.checkedCount === 2 &&
+                quoteAudit.groundedCount === 1 &&
+                quoteAudit.ungroundedCount === 1 &&
+                lxIngestOk &&
+                localIngestModalHtml.includes('a2ui-pdf-span-grounded') &&
+                localIngestModalHtml.includes('5,0 MtCO₂ per år') &&
+                localIngestMatchBadge.includes('Page 2'),
+              `P9.al aligns exact/fuzzy/claim spans with [Page N] + W3C selectors, drops charInterval===null hallucinations, bridges LangExtract .jsonl + local documents into strict OKF v0.3 references, and highlights grounded <mark> spans in Studio (verbatim=${JSON.stringify(verbatimHit)}, softHyphen=${JSON.stringify(softHyphenHit)}, lxOk=${lxIngestOk}, badge=${JSON.stringify(localIngestMatchBadge)})`
+            );
           }
         }
       }

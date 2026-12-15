@@ -182,6 +182,8 @@ export interface IcmUiLocale {
   pdfScannedNotice?: string;
   pdfUnavailableNotice?: string;
   openExternalPdfBtn?: string;
+  pdfGroundedSpanPageBadge?: string;
+  pdfGroundedSpanBadge?: string;
 }
 
 export type OkfLocaleUiStrings = IcmUiLocale;
@@ -456,6 +458,8 @@ export const DEFAULT_ICM_UI_LOCALE: IcmUiLocale = {
   pdfUnavailableNotice:
     'Extracted PDF text is not cached for this source yet. Copy the URL above to open the PDF in an external browser tab.',
   openExternalPdfBtn: '↗ Open PDF',
+  pdfGroundedSpanPageBadge: '🎯 Grounded Span · Page {page} · char [{start}..{end}]',
+  pdfGroundedSpanBadge: '🎯 Grounded Span · char [{start}..{end}]',
 };
 
 export const DEFAULT_EN_UI_LOCALE: IcmUiLocale = DEFAULT_ICM_UI_LOCALE;

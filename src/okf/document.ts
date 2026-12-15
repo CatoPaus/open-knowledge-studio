@@ -21,6 +21,10 @@ export interface OKFSource {
   'x-content-sha256'?: string;
   'x-etag'?: string;
   'x-http-status'?: number;
+  'x-inline-pdf-blocked'?: boolean;
+  'x-char-interval'?: string;
+  'x-page'?: number;
+  'x-quote'?: string;
   [key: string]: unknown;
 }
 
