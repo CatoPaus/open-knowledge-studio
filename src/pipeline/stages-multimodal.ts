@@ -304,9 +304,10 @@ export function sanitizeVisualFactForTextFreeCanvas(raw: string): string {
     .replace(/\[\^[^\]]+\]/g, ' ')
     .replace(/https?:\/\/\S+/gi, ' ')
     .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
-    .replace(/\([^()]{0,44}\b\d{4,}\b[^()]*\)/g, ' ')
+    .replace(/\([^()]{0,48}\b(?:\d{4,}|\d{3}\s+\d{3}\s+\d{3})\b[^()]*\)/g, ' ')
     .replace(/\(\s*[§¶]+\s*\d+[A-Za-z0-9.-]*\s*\)/g, ' ')
     .replace(/[§¶]+\s*\d+[A-Za-z0-9.-]*/g, ' ')
+    .replace(/\b\d{3}\s+\d{3}\s+\d{3}\b/g, ' ')
     .replace(/\b\d{5,}\b/g, ' ')
     .replace(/\(\s*(?:[A-Z]{2,6}\s*)?\d{4}\/\d+\s*\)/g, ' ')
     .replace(/\(\s*[,;:\-–.\s]*\)/g, ' ')
@@ -492,7 +493,10 @@ export async function runStage3Flow(input: {
         const rawRef = fs.readFileSync(path.join(refsDir, entry.name), 'utf-8');
         const refDoc = parseOkfDocument(rawRef);
         if (refDoc.frontmatter?.status === 'deprecated') continue;
-        const bodyWithoutFn = (refDoc.body || '').split(/^##\s+Footnotes\b/im)[0].trim();
+        const bodyWithoutFn = (refDoc.body || '')
+          .split(/^##\s+Footnotes\b/im)[0]
+          .replace(/^\[\^[^\]]+\]:.*$/gm, '')
+          .trim();
         if (bodyWithoutFn.length >= 60) {
           sourceCorpusTexts.push(bodyWithoutFn);
         }
