@@ -17173,6 +17173,181 @@ export async function runIcmSelfTests(): Promise<{ passed: number }> {
                 p9apRejectedCount === 0,
               `P9.ap harvests verified PD/CC0/CC-BY/WMS reference images with SHA-256 provenance while filtering -SA (by default), -NC, -ND, and non-free items (harvested=${p9apHarvestRes?.harvested.length}, blocked=${p9apHarvestRes?.blockedByLicenseCount}, loaded=${p9apLoadedCount})`
             );
+
+            // Phase P9.aq: Abstract legal/software run auto-skip, zero-duplicate shared-landmark slot reuse, and clickable `📷 Visual reference` <figcaption> pill
+            const p9aqTmp = fs.mkdtempSync(path.join(os.tmpdir(), 'oks-p9aq-'));
+            try {
+              // 1. Abstract software/compliance run -> 0 photos downloaded, 0 manifest created
+              const absWs = path.join(p9aqTmp, 'abstract_ws');
+              const absRun = 'oss-ai-compliance-1797400000000';
+              const absS2 = path.join(absWs, 'runs', absRun, 'stages', '02_script', 'output');
+              fs.mkdirSync(absS2, { recursive: true });
+              fs.writeFileSync(
+                path.join(absS2, 'script_draft.json'),
+                JSON.stringify({
+                  title: 'AI Act Open-Source Software Compliance Guide',
+                  overviewVisualPrompt: 'Abstract compliance tiers and open-source software repository diagrams',
+                  trainingModules: [
+                    {
+                      title: 'GPAI Model Licensing Exemptions',
+                      visualPrompt: 'Software compliance matrix and open-source governance workflow',
+                    },
+                  ],
+                }),
+                'utf-8'
+              );
+              const absRes = await harvestOpenLicensedMedia({
+                workspaceRoot: absWs,
+                runId: absRun,
+                visualQa: false,
+              });
+
+              // 2. Physical landmark run where 2 slots share the single verified Commons landmark photo -> 1 disk file, slots: ['overview', 'module_01']
+              const physWs = path.join(p9aqTmp, 'phys_ws');
+              const physRun = 'granite-valley-1797400000001';
+              const physS2 = path.join(physWs, 'runs', physRun, 'stages', '02_script', 'output');
+              fs.mkdirSync(physS2, { recursive: true });
+              fs.writeFileSync(
+                path.join(physS2, 'script_draft.json'),
+                JSON.stringify({
+                  title: 'Granite Valley National Park Trail Guide',
+                  overviewVisualPrompt: 'Granite cliff face and valley river meadow',
+                  trainingModules: [
+                    {
+                      title: 'Granite Cliff Cable Ascent',
+                      visualPrompt: 'Steep granite dome trail ascent in national park',
+                    },
+                  ],
+                }),
+                'utf-8'
+              );
+              const validPng1x1 = Buffer.from(
+                'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+                'base64'
+              );
+              const sharedLandmarkPng = Buffer.concat([validPng1x1, Buffer.alloc(1250, 0x55)]);
+              const origFetchAq = globalThis.fetch;
+              let physRes: Awaited<ReturnType<typeof harvestOpenLicensedMedia>>;
+              globalThis.fetch = (async (input: string | URL | Request) => {
+                const u = String(input);
+                if (u.includes('commons.wikimedia.org/w/api.php') && u.includes('gsrnamespace=6')) {
+                  return new Response(
+                    JSON.stringify({
+                      query: {
+                        pages: {
+                          '501': {
+                            title: 'File:Granite_Valley_Dome_NPS.png',
+                            imageinfo: [
+                              {
+                                mime: 'image/png',
+                                thumburl: 'https://upload.wikimedia.example/granite_dome.png',
+                                thumbwidth: 1280,
+                                thumbheight: 720,
+                                descriptionurl:
+                                  'https://commons.wikimedia.org/wiki/File:Granite_Valley_Dome_NPS.png',
+                                extmetadata: {
+                                  LicenseShortName: { value: 'PD-USGov-NPS' },
+                                  Artist: { value: 'National Park Service' },
+                                  ObjectName: { value: 'Granite Valley Dome' },
+                                },
+                              },
+                            ],
+                          },
+                        },
+                      },
+                    }),
+                    { status: 200, headers: { 'content-type': 'application/json' } }
+                  );
+                }
+                if (u.includes('commons.wikimedia.org/w/api.php')) {
+                  return new Response(JSON.stringify({ query: { search: [] } }), {
+                    status: 200,
+                    headers: { 'content-type': 'application/json' },
+                  });
+                }
+                if (u.includes('api.openverse.org')) {
+                  return new Response(JSON.stringify({ results: [] }), {
+                    status: 200,
+                    headers: { 'content-type': 'application/json' },
+                  });
+                }
+                if (u.includes('upload.wikimedia.example/granite_dome.png')) {
+                  return new Response(sharedLandmarkPng, {
+                    status: 200,
+                    headers: { 'content-type': 'image/png' },
+                  });
+                }
+                return new Response('Not found', { status: 404 });
+              }) as typeof fetch;
+              try {
+                physRes = await harvestOpenLicensedMedia({
+                  workspaceRoot: physWs,
+                  runId: physRun,
+                  visualQa: false,
+                });
+              } finally {
+                globalThis.fetch = origFetchAq;
+              }
+              const loadedPhysRefs = loadRefsP9ap(physWs);
+
+              // 3. Clickable `📷 Visual reference` <figcaption> pill in studio.js
+              const makeMiniEl = (tag: string): any => ({
+                tagName: tag.toUpperCase(),
+                className: '',
+                href: '',
+                target: '',
+                rel: '',
+                title: '',
+                textContent: '',
+                children: [] as any[],
+                appendChild(child: any) {
+                  this.children.push(child);
+                  return child;
+                },
+              });
+              const p9aqHooks: Record<string, any> = {};
+              // eslint-disable-next-line no-new-func
+              new Function('window', 'document', A2UI_STUDIO_JS)(
+                { A2UI_SURFACE_PAYLOAD: {}, __ICM_TEST_HOOKS__: p9aqHooks },
+                {
+                  createElement: makeMiniEl,
+                  createTextNode: (txt: string) => ({ nodeType: 3, textContent: txt }),
+                }
+              );
+              const figCap = makeMiniEl('figcaption');
+              p9aqHooks.appendVisualAttributionBadge(figCap, {
+                license: 'CC-BY-4.0',
+                title: 'Historic Gables',
+                author: 'Elena Vance',
+                sourceUrl: 'https://commons.wikimedia.org/wiki/File:Historic_Gables.jpg',
+              });
+              const badgeSpan = figCap.children[0];
+              const badgeLink = badgeSpan?.children?.[0];
+
+              assert(
+                absRes.skippedAbstractSlots.length === 2 &&
+                  absRes.harvested.length === 0 &&
+                  !fs.existsSync(absRes.manifestPath) &&
+                  physRes.harvested.length === 1 &&
+                  physRes.reusedSlotMappings.length === 1 &&
+                  physRes.reusedSlotMappings[0].slot === 'module_01' &&
+                  loadedPhysRefs.assets.length === 1 &&
+                  Array.isArray(loadedPhysRefs.assets[0].slots) &&
+                  loadedPhysRefs.assets[0].slots.includes('overview') &&
+                  loadedPhysRefs.assets[0].slots.includes('module_01') &&
+                  badgeSpan?.className === 'a2ui-visual-ref-attribution' &&
+                  badgeLink?.className === 'a2ui-visual-ref-link' &&
+                  badgeLink?.target === '_blank' &&
+                  badgeLink?.rel === 'noopener noreferrer' &&
+                  String(badgeLink?.textContent || '').includes(
+                    '📷 Visual reference: Historic Gables — Elena Vance (CC-BY-4.0)'
+                  ) &&
+                  /a\.a2ui-visual-ref-link\s*\{/.test(A2UI_STUDIO_CSS),
+                `P9.aq auto-skips abstract legal/software slots (${absRes.skippedAbstractSlots.length}), deduplicates shared landmark slots (${JSON.stringify(loadedPhysRefs.assets[0]?.slots)}), and renders clickable 📷 Visual reference <figcaption> pill`
+              );
+            } finally {
+              fs.rmSync(p9aqTmp, { recursive: true, force: true });
+            }
           }
         }
       }

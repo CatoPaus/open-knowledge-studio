@@ -3,8 +3,10 @@ import * as fs from 'fs';
 import * as path from 'path';
 
 import {
+  type DecisionQuestionSpec,
   detectMediaMimeAndExtension,
   evaluateDecisions,
+  executeWithRetryAndFallback,
   getApiKey,
   resolveOksModelStack,
 } from '../interactions/index.js';
@@ -93,6 +95,8 @@ export interface HarvestOpenMediaResult {
   candidatesInspected: number;
   blockedByLicenseCount: number;
   visualQaRejectedCount: number;
+  skippedAbstractSlots: string[];
+  reusedSlotMappings: Array<{ slot: string; file: string }>;
   harvested: HarvestedOpenMediaAsset[];
   skippedReasons: string[];
   dryRun: boolean;
@@ -729,23 +733,54 @@ function buildCompactSearchQuery(rawTitle: string, fallbackTopic: string): strin
   return words.slice(0, 4).join(' ') || fallbackTopic.trim();
 }
 
-function deriveRunSlotQueries(
+interface RunVisualSlotDescriptor {
+  slot: string;
+  title: string;
+  visualPrompt: string;
+  fallbackQuery: string;
+}
+
+const ABSTRACT_TOPIC_RE =
+  /\b(?:open[\s-]*source|software|algorithm|artificial[\s-]*intelligence|ai[\s-]*act|compliance|gdpr|copyright|licen[cs]ing|statute|governance|api|codebase|cybersecurity|cryptography|json|schema|microservice|repository|pull[\s-]*request)\b/i;
+
+const PHYSICAL_SUBJECT_HINT_RE =
+  /\b(?:valley|mountain|cliff|canyon|granite|dome|river|waterfall|trail|glacier|meadow|forest|national[\s-]*park|harbor|harbour|wharf|quay|gable|timber|wooden|unesco|heritage|bridge|cathedral|fortress|island|fjord|coast|jetty|terminal|pipeline|subsea|vessel|ship|tanker|tank|canister|bear|wildlife)\b/i;
+
+function isHeuristicAbstractSlot(
+  courseTitle: string,
+  slotTitle: string,
+  visualPrompt: string
+): boolean {
+  const combined = `${courseTitle} ${slotTitle} ${visualPrompt}`;
+  return ABSTRACT_TOPIC_RE.test(combined) && !PHYSICAL_SUBJECT_HINT_RE.test(combined);
+}
+
+function extractRunVisualSlotDescriptors(
   workspaceAbs: string,
   requestedRunId?: string
-): Array<{ slot: string; query: string }> {
+): { courseTitle: string; slots: RunVisualSlotDescriptor[] } {
   let runId: string;
   try {
     runId = resolveDownstreamRunId(workspaceAbs, requestedRunId);
   } catch {
-    return [];
+    return { courseTitle: '', slots: [] };
   }
   const s2Path = path.join(workspaceAbs, 'runs', runId, 'stages', '02_script', 'output', 'script_draft.json');
   if (fs.existsSync(s2Path)) {
     try {
       const draft = JSON.parse(fs.readFileSync(s2Path, 'utf-8'));
-      const baseTopic = buildCompactSearchQuery(String(draft?.title || ''), runId);
-      const out: Array<{ slot: string; query: string }> = [
-        { slot: 'overview', query: baseTopic },
+      const courseTitle = String(draft?.title || runId).trim();
+      const baseTopic = buildCompactSearchQuery(courseTitle, runId);
+      const overviewPrompt = String(
+        draft?.overviewVisualPrompt || draft?.visualPrompt || draft?.subtitle || ''
+      ).trim();
+      const out: RunVisualSlotDescriptor[] = [
+        {
+          slot: 'overview',
+          title: courseTitle,
+          visualPrompt: overviewPrompt,
+          fallbackQuery: baseTopic,
+        },
       ];
       const mods = Array.isArray(draft?.trainingModules)
         ? draft.trainingModules
@@ -754,13 +789,20 @@ function deriveRunSlotQueries(
           : [];
       mods.forEach((m: any, idx: number) => {
         const slotId = `module_${String(idx + 1).padStart(2, '0')}`;
+        const mTitle = String(m?.title || slotId).trim();
+        const mPrompt = String(m?.visualPrompt || '').trim();
         const modQ = buildCompactSearchQuery(
-          `${baseTopic.split(' ').slice(0, 2).join(' ')} ${String(m?.title || '')}`,
+          `${baseTopic.split(' ').slice(0, 2).join(' ')} ${mTitle}`,
           baseTopic
         );
-        out.push({ slot: slotId, query: modQ });
+        out.push({
+          slot: slotId,
+          title: mTitle,
+          visualPrompt: mPrompt,
+          fallbackQuery: modQ,
+        });
       });
-      return out;
+      return { courseTitle, slots: out };
     } catch {
       // Fallback to Stage 1
     }
@@ -778,13 +820,200 @@ function deriveRunSlotQueries(
   if (fs.existsSync(s1Path)) {
     try {
       const doc = parseOkfDocument(fs.readFileSync(s1Path, 'utf-8'));
-      const title = String((doc.frontmatter as any)?.title || runId);
-      return [{ slot: 'overview', query: buildCompactSearchQuery(title, runId) }];
+      const title = String((doc.frontmatter as any)?.title || runId).trim();
+      return {
+        courseTitle: title,
+        slots: [
+          {
+            slot: 'overview',
+            title,
+            visualPrompt: '',
+            fallbackQuery: buildCompactSearchQuery(title, runId),
+          },
+        ],
+      };
     } catch {
       // ignore
     }
   }
-  return [];
+  return { courseTitle: '', slots: [] };
+}
+
+const OPEN_MEDIA_QUERY_SCHEMA = {
+  type: 'object',
+  properties: {
+    slotQueries: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          slot: { type: 'string' },
+          query: { type: 'string' },
+        },
+        required: ['slot', 'query'],
+      },
+    },
+  },
+  required: ['slotQueries'],
+};
+
+async function planRunOpenMediaSlotQueries(
+  workspaceAbs: string,
+  requestedRunId: string | undefined,
+  options: { dryRun: boolean; visualQa: boolean }
+): Promise<{
+  hasRunSlots: boolean;
+  planned: Array<{ slot: string; query: string }>;
+  skippedAbstractSlots: string[];
+}> {
+  const { courseTitle, slots } = extractRunVisualSlotDescriptors(workspaceAbs, requestedRunId);
+  if (slots.length === 0) {
+    return { hasRunSlots: false, planned: [], skippedAbstractSlots: [] };
+  }
+
+  let hasLiveKey = false;
+  let stack: ReturnType<typeof resolveOksModelStack> | null = null;
+  if (!options.dryRun && options.visualQa) {
+    try {
+      stack = resolveOksModelStack({ workspaceRoot: workspaceAbs });
+      hasLiveKey = Boolean(getApiKey());
+    } catch {
+      hasLiveKey = false;
+    }
+  }
+
+  const skippedAbstractSlots: string[] = [];
+  let physicalSlots: RunVisualSlotDescriptor[] = [];
+
+  if (
+    hasLiveKey &&
+    stack &&
+    (stack.decisionProvider === 'google' || stack.decisionProvider === 'openai')
+  ) {
+    try {
+      const questions: Record<string, DecisionQuestionSpec> = {};
+      for (const s of slots) {
+        questions[`phys_${s.slot}`] = {
+          type: 'noul',
+          instructions: `Should visual slot "${s.slot}" ("${s.title}"${s.visualPrompt ? ` — scene: "${s.visualPrompt.slice(0, 320)}"` : ''}) in "${courseTitle}" be seeded with a real archival/encyclopedic photograph from Wikimedia Commons or Openverse? Answer TRUE ONLY when the slot depicts a named real-world physical landmark, UNESCO/heritage building, named national park/cliff/waterfall/river/coastline, biological wildlife/plant species, or specialized physical vessel/terminal infrastructure whose real physical silhouette exists in encyclopedic photography. Answer FALSE when the slot is about abstract law, software/AI compliance, open-source licensing, regulatory tiers, governance hierarchies, generic office/desk scenes, or conceptual frameworks where random stock photos would add noise.`,
+          trueDescription:
+            'Concrete named physical landmark, heritage architecture, geographic terrain/park feature, wildlife species, or specialized physical vessel/facility.',
+          falseDescription:
+            'Abstract legal/regulatory/software topic, governance/compliance concept, or generic office/classroom scene.',
+        };
+      }
+      const batch = await evaluateDecisions({
+        workspaceRoot: workspaceAbs,
+        checkpoint: 'open_media_physical_subject_gate',
+        allowGenerativeFallback: false,
+        input: [
+          {
+            type: 'text',
+            text: [
+              `Course / Document: ${courseTitle}`,
+              ...slots.map(
+                (s) =>
+                  `- [${s.slot}] ${s.title}${s.visualPrompt ? ` | Scene: ${s.visualPrompt.slice(0, 320)}` : ''}`
+              ),
+            ].join('\n'),
+          },
+        ],
+        questions,
+      });
+      for (const s of slots) {
+        const prob = batch.answers[`phys_${s.slot}`]?.noul ?? 0.5;
+        if (prob >= 0.6) {
+          physicalSlots.push(s);
+        } else {
+          skippedAbstractSlots.push(s.slot);
+        }
+      }
+    } catch {
+      // Fallback to deterministic heuristic if Decision API is unavailable
+      for (const s of slots) {
+        if (isHeuristicAbstractSlot(courseTitle, s.title, s.visualPrompt)) {
+          skippedAbstractSlots.push(s.slot);
+        } else {
+          physicalSlots.push(s);
+        }
+      }
+    }
+  } else {
+    for (const s of slots) {
+      if (isHeuristicAbstractSlot(courseTitle, s.title, s.visualPrompt)) {
+        skippedAbstractSlots.push(s.slot);
+      } else {
+        physicalSlots.push(s);
+      }
+    }
+  }
+
+  if (physicalSlots.length === 0) {
+    return { hasRunSlots: true, planned: [], skippedAbstractSlots };
+  }
+
+  // Synthesize cross-lingual 2-4 word canonical English + proper-noun Commons queries via gemini-4-hydrogen LOW
+  if (hasLiveKey && stack && !options.dryRun) {
+    try {
+      const promptText = [
+        'Convert each concrete physical visual slot below into a concise 2-to-4 word Wikimedia Commons / Openverse photographic search query.',
+        'STRICT RULES:',
+        '1. Use canonical English and proper geographic/landmark/architecture/species/vessel nouns (translating any non-English common nouns into English while preserving proper place names such as "Bryggen Bergen" or "Yosemite Valley").',
+        '2. Pick the single most recognizable real-world physical landmark, terrain feature, building, species, or vessel visible in the slot scene (e.g. "Half Dome cables Yosemite", "Vernal Fall Mist Trail", "Merced River Yosemite Valley", "Bear resistant food canister", "Bryggen Bergen wooden gables").',
+        '3. NEVER include abstract pedagogical words ("module", "overview", "regulation", "legal", "protection", "safety", "guide", "management") or punctuation.',
+        '',
+        `Document Title: ${courseTitle}`,
+        'Physical Slots:',
+        ...physicalSlots.map(
+          (s) =>
+            `- slot="${s.slot}" | title="${s.title}" | visualScene="${s.visualPrompt.slice(0, 340)}"`
+        ),
+      ].join('\n');
+
+      const { result } = await executeWithRetryAndFallback(
+        {
+          model: stack.lightModel,
+          promptText,
+          thinkingLevel: 'LOW',
+          maxOutputTokens: 1024,
+          includeThoughts: false,
+          useGoogleSearch: false,
+          outputFormat: 'json',
+          outputJsonSchema: OPEN_MEDIA_QUERY_SCHEMA,
+        },
+        1,
+        'LOW'
+      );
+      const parsed = JSON.parse(result.text.trim()) as {
+        slotQueries?: Array<{ slot?: string; query?: string }>;
+      };
+      const bySlot = new Map<string, string>();
+      for (const item of parsed.slotQueries || []) {
+        const sl = String(item?.slot || '').trim();
+        const q = String(item?.query || '')
+          .replace(/[^\p{L}\p{N}\s-]/gu, ' ')
+          .replace(/\s+/g, ' ')
+          .trim();
+        if (sl && q.length >= 3) bySlot.set(sl, q);
+      }
+      return {
+        hasRunSlots: true,
+        planned: physicalSlots.map((s) => ({
+          slot: s.slot,
+          query: bySlot.get(s.slot) || s.fallbackQuery,
+        })),
+        skippedAbstractSlots,
+      };
+    } catch {
+      // Fall back to deterministic queries
+    }
+  }
+
+  return {
+    hasRunSlots: true,
+    planned: physicalSlots.map((s) => ({ slot: s.slot, query: s.fallbackQuery })),
+    skippedAbstractSlots,
+  };
 }
 
 function sanitizeAssetSlug(raw: string): string {
@@ -818,7 +1047,6 @@ export async function harvestOpenLicensedMedia(
   const assetsDir = path.join(workspaceAbs, 'assets');
   const manifestPath = path.join(assetsDir, 'open_license_manifest.json');
   const allowShareAlike = Boolean(options.allowShareAlike);
-  const maxAssets = Math.max(1, Math.min(12, options.maxAssets ?? 3));
   const dryRun = Boolean(options.dryRun);
 
   const explicitLatLon = Number.isFinite(options.lat) && Number.isFinite(options.lon);
@@ -842,6 +1070,9 @@ export async function harvestOpenLicensedMedia(
       : defaultProviders;
 
   const slotQueries: Array<{ slot: string; query: string }> = [];
+  let skippedAbstractSlots: string[] = [];
+  let hasRunSlots = false;
+
   if (options.query && options.query.trim()) {
     const targetSlots =
       options.slots === '*'
@@ -851,10 +1082,44 @@ export async function harvestOpenLicensedMedia(
           : 'overview';
     slotQueries.push({ slot: targetSlots, query: options.query.trim() });
   } else {
-    const derived = deriveRunSlotQueries(workspaceAbs, options.runId);
-    if (derived.length > 0) {
-      slotQueries.push(...derived.slice(0, maxAssets));
+    const runPlan = await planRunOpenMediaSlotQueries(workspaceAbs, options.runId, {
+      dryRun,
+      visualQa: options.visualQa !== false,
+    });
+    hasRunSlots = runPlan.hasRunSlots;
+    skippedAbstractSlots = runPlan.skippedAbstractSlots;
+    if (runPlan.planned.length > 0) {
+      const slotCap = options.maxAssets !== undefined ? Math.max(1, Math.min(12, options.maxAssets)) : 12;
+      slotQueries.push(...runPlan.planned.slice(0, slotCap));
     }
+  }
+
+  const maxAssets = Math.max(
+    1,
+    Math.min(
+      12,
+      options.maxAssets ?? (slotQueries.length > 1 ? slotQueries.length : 3)
+    )
+  );
+
+  // Clean no-op when a run's slots are all abstract/conceptual (e.g. legal or software architecture guides)
+  if (slotQueries.length === 0 && hasRunSlots && skippedAbstractSlots.length > 0 && !wantsWmsMaps) {
+    return {
+      workspaceRoot: workspaceAbs,
+      manifestPath,
+      queriesExecuted: [],
+      ...(coords ? { coordinatesDetected: coords } : {}),
+      candidatesInspected: 0,
+      blockedByLicenseCount: 0,
+      visualQaRejectedCount: 0,
+      skippedAbstractSlots,
+      reusedSlotMappings: [],
+      harvested: [],
+      skippedReasons: [
+        `All ${skippedAbstractSlots.length} slot(s) classified as abstract/conceptual (${skippedAbstractSlots.join(', ')}) — skipped photo seeds.`,
+      ],
+      dryRun,
+    };
   }
 
   if (slotQueries.length === 0 && !coords && !options.wmsUrl) {
@@ -881,6 +1146,8 @@ export async function harvestOpenLicensedMedia(
       candidatesInspected: 0,
       blockedByLicenseCount: 0,
       visualQaRejectedCount: 0,
+      skippedAbstractSlots,
+      reusedSlotMappings: [],
       harvested: [],
       skippedReasons: [],
       dryRun: true,
@@ -900,11 +1167,22 @@ export async function harvestOpenLicensedMedia(
   }
 
   const seenDownloadUrls = new Set<string>();
+  const urlToManifestRecord = new Map<string, ManifestedOpenMediaRecord>();
+  const shaToManifestRecord = new Map<string, ManifestedOpenMediaRecord>();
   const seenAuthorTitles = new Set<string>();
-  const seenSha256 = new Set<string>(
-    existingRecords.map((r) => String(r.sha256 || '').trim()).filter(Boolean)
-  );
+  const seenSha256 = new Set<string>();
+  for (const rec of existingRecords) {
+    const sha = String(rec.sha256 || '').trim();
+    if (sha) {
+      seenSha256.add(sha);
+      shaToManifestRecord.set(sha, rec);
+    }
+    const sUrl = String(rec.sourceUrl || '').trim();
+    if (sUrl) urlToManifestRecord.set(sUrl, rec);
+  }
+
   const harvested: HarvestedOpenMediaAsset[] = [];
+  const reusedSlotMappings: Array<{ slot: string; file: string }> = [];
   const skippedReasons: string[] = [];
   let candidatesInspected = 0;
   let blockedByLicenseCount = 0;
@@ -985,19 +1263,30 @@ export async function harvestOpenLicensedMedia(
     pool.sort((a, b) => b.score - a.score);
 
     let harvestedForSlot = 0;
+    let fallbackReusableRecord: ManifestedOpenMediaRecord | null = null;
+    const requestedSlotsArr: string[] | '*' =
+      sq.slot === '*'
+        ? '*'
+        : sq.slot
+            .split(',')
+            .map((s) => s.trim())
+            .filter(Boolean);
+
     for (const cand of pool) {
       if (harvested.length >= maxAssets || harvestedForSlot >= perSlotQuota) break;
-      if (seenDownloadUrls.has(cand.downloadUrl)) continue;
+      if (seenDownloadUrls.has(cand.downloadUrl) || urlToManifestRecord.has(cand.sourceUrl)) {
+        if (!fallbackReusableRecord) {
+          fallbackReusableRecord =
+            urlToManifestRecord.get(cand.downloadUrl) ||
+            urlToManifestRecord.get(cand.sourceUrl) ||
+            null;
+        }
+        continue;
+      }
       const dedupKey = `${(cand.author || '').toLowerCase()}::${cand.title.toLowerCase()}`;
       if (cand.provider !== 'wms' && seenAuthorTitles.has(dedupKey)) continue;
 
-      const slotsArr: string[] | '*' =
-        sq.slot === '*'
-          ? '*'
-          : sq.slot
-              .split(',')
-              .map((s) => s.trim())
-              .filter(Boolean);
+      const slotsArr: string[] | '*' = requestedSlotsArr;
 
       const prelimRecord: VisualReferenceLicenseRecord = {
         file: 'pending.jpg',
@@ -1087,7 +1376,7 @@ export async function harvestOpenLicensedMedia(
           const matchProb = sq.query
             ? (qaBatch.answers.matches_target_subject?.noul ?? 1)
             : 1;
-          if (docProb >= 0.6 || matchProb < 0.55) {
+          if (docProb >= 0.55 || matchProb < 0.7) {
             visualQaRejectedCount++;
             skippedReasons.push(
               `${cand.title}: filtered by gemini-decision-1 (docProb=${docProb.toFixed(2)}, subjectMatch=${matchProb.toFixed(2)}).`
@@ -1102,6 +1391,9 @@ export async function harvestOpenLicensedMedia(
       const sha256 = crypto.createHash('sha256').update(imgBuf).digest('hex');
       if (seenSha256.has(sha256)) {
         seenDownloadUrls.add(cand.downloadUrl);
+        if (!fallbackReusableRecord) {
+          fallbackReusableRecord = shaToManifestRecord.get(sha256) || null;
+        }
         continue;
       }
 
@@ -1129,6 +1421,9 @@ export async function harvestOpenLicensedMedia(
       };
       existingRecords.push(manifestEntry);
       seenDownloadUrls.add(cand.downloadUrl);
+      urlToManifestRecord.set(cand.downloadUrl, manifestEntry);
+      urlToManifestRecord.set(cand.sourceUrl, manifestEntry);
+      shaToManifestRecord.set(sha256, manifestEntry);
       seenAuthorTitles.add(dedupKey);
       seenSha256.add(sha256);
       harvestedForSlot++;
@@ -1147,13 +1442,28 @@ export async function harvestOpenLicensedMedia(
         sha256,
       });
     }
+
+    if (harvestedForSlot === 0 && fallbackReusableRecord && requestedSlotsArr !== '*') {
+      if (fallbackReusableRecord.slots !== '*') {
+        const cur = Array.isArray(fallbackReusableRecord.slots)
+          ? [...fallbackReusableRecord.slots]
+          : [];
+        for (const s of requestedSlotsArr) {
+          if (!cur.includes(s)) cur.push(s);
+        }
+        fallbackReusableRecord.slots = cur;
+      }
+      reusedSlotMappings.push({ slot: sq.slot, file: fallbackReusableRecord.file });
+    }
   }
 
-  fs.writeFileSync(
-    manifestPath,
-    `${JSON.stringify({ assets: existingRecords }, null, 2)}\n`,
-    'utf-8'
-  );
+  if (existingRecords.length > 0) {
+    fs.writeFileSync(
+      manifestPath,
+      `${JSON.stringify({ assets: existingRecords }, null, 2)}\n`,
+      'utf-8'
+    );
+  }
 
   return {
     workspaceRoot: workspaceAbs,
@@ -1163,6 +1473,8 @@ export async function harvestOpenLicensedMedia(
     candidatesInspected,
     blockedByLicenseCount,
     visualQaRejectedCount,
+    skippedAbstractSlots,
+    reusedSlotMappings,
     harvested,
     skippedReasons,
     dryRun: false,

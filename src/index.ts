@@ -298,15 +298,27 @@ if (
         for (const q of report.queriesExecuted) {
           console.log(`  [${q.slot}] query="${q.query}" providers=${q.providers.join(',')}`);
         }
+      } else if (
+        report.harvested.length === 0 &&
+        report.reusedSlotMappings.length === 0 &&
+        report.skippedAbstractSlots.length > 0 &&
+        report.queriesExecuted.length === 0
+      ) {
+        console.log(
+          `[OKS Open-Media Harvester]: Skipped photo seeds — all ${report.skippedAbstractSlots.length} slot(s) (${report.skippedAbstractSlots.join(', ')}) classified as abstract/conceptual (Stage 3 will use FlowDiagram topology + span facts).`
+        );
       } else {
         console.log(
-          `[OKS Open-Media Harvester]: Harvested ${report.harvested.length} verified open-licensed reference image(s) (${report.candidatesInspected} inspected, ${report.blockedByLicenseCount} filtered by license gate${report.visualQaRejectedCount > 0 ? `, ${report.visualQaRejectedCount} text/chart scans filtered by visual QA` : ''}) -> ${report.manifestPath}`
+          `[OKS Open-Media Harvester]: Harvested ${report.harvested.length} verified open-licensed reference image(s) (${report.candidatesInspected} inspected, ${report.blockedByLicenseCount} filtered by license gate${report.visualQaRejectedCount > 0 ? `, ${report.visualQaRejectedCount} filtered by scene/subject QA` : ''}${report.skippedAbstractSlots.length > 0 ? `, ${report.skippedAbstractSlots.length} abstract slot(s) skipped` : ''}) -> ${report.manifestPath}`
         );
         for (const h of report.harvested) {
           const slotLabel = h.slots === '*' ? '*' : h.slots.join(',');
           console.log(
             `  -> [${slotLabel}] ${h.file} (${h.license}${h.author ? ` · ${h.author}` : ''}, ${(h.bytes / 1024).toFixed(1)} KB, sha256=${h.sha256.slice(0, 12)}…)`
           );
+        }
+        for (const r of report.reusedSlotMappings) {
+          console.log(`  -> [${r.slot}] linked to existing verified seed ${r.file}`);
         }
       }
       return;

@@ -3313,6 +3313,7 @@
     window.__ICM_TEST_HOOKS__.processMessage = processMessage;
     window.__ICM_TEST_HOOKS__.collectCitedClaimLinesForSource = collectCitedClaimLinesForSource;
     window.__ICM_TEST_HOOKS__.alignClientClaimSpan = alignClientClaimSpan;
+    window.__ICM_TEST_HOOKS__.appendVisualAttributionBadge = appendVisualAttributionBadge;
     window.__ICM_TEST_HOOKS__.surfaces = surfaces;
     return;
   }
@@ -6430,28 +6431,25 @@
     if (!containerEl || !attr || typeof attr !== "object" || !attr.license) return;
     const span = document.createElement("span");
     span.className = "a2ui-visual-ref-attribution";
-    span.style.display = "inline-block";
-    span.style.marginLeft = "8px";
-    span.style.fontSize = "11.5px";
     const creditWho = String(attr.author || attr.owner || "").trim();
     const titleStr = String(attr.title || "").trim();
     const labelParts = [];
     if (titleStr) labelParts.push(titleStr);
     if (creditWho) labelParts.push(creditWho);
     const labelCore = labelParts.length > 0 ? labelParts.join(" — ") + " " : "";
-    const licText = "(" + String(attr.license) + ")";
-    const prefixTxt = document.createTextNode("📐 Layout reference: " + labelCore);
-    span.appendChild(prefixTxt);
+    const fullLabel = "📷 Visual reference: " + labelCore + "(" + String(attr.license) + ")";
     const sUrl = String(attr.sourceUrl || "").trim();
     if (/^https?:\/\//i.test(sUrl)) {
       const link = document.createElement("a");
+      link.className = "a2ui-visual-ref-link";
       link.href = sUrl;
       link.target = "_blank";
       link.rel = "noopener noreferrer";
-      link.textContent = licText;
+      link.title = "View original verified open-licensed reference photograph";
+      link.textContent = fullLabel;
       span.appendChild(link);
     } else {
-      span.appendChild(document.createTextNode(licText));
+      span.appendChild(document.createTextNode(fullLabel));
     }
     containerEl.appendChild(span);
   }
