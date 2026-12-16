@@ -10430,7 +10430,7 @@
     const perClaimSrcMeta =
       srcObj && typeof srcObj === "object"
         ? {
-            "x-span-pages": srcObj["x-span-pages"],
+            "x-okstudio-span-pages": srcObj["x-okstudio-span-pages"],
             spanGrounding: srcObj.spanGrounding
               ? { pages: srcObj.spanGrounding.pages }
               : undefined,

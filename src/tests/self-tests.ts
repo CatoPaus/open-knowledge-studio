@@ -17688,11 +17688,12 @@ export async function runIcmSelfTests(): Promise<{ passed: number }> {
               const p9atRefDoc = parseOkfDocument(p9atRefRaw);
               const p9atSpanSrc = p9atRefDoc.frontmatter.sources?.[0];
 
-              // Scan `src/` (excluding `src/tests/`) to ensure zero bare unprefixed OKF extension keys remain
+              // Scan `src/` (excluding `src/tests/`) and `.agents/` to ensure zero bare unprefixed OKF extension keys remain
               const bareExtKeyRe = new RegExp(
-                '\\b(?:x-content-sha256|x-etag|x-http-status|x-adjudications|x-inline-pdf-blocked|x-char-interval|x-page|x-quote)\\b'
+                '\\b(?:x-content-sha256|x-etag|x-http-status|x-adjudications|x-inline-pdf-blocked|x-char-interval|x-page|x-quote|x-license|x-span-pages)\\b'
               );
               const walkNonTestSrc = (dir: string, acc: string[] = []): string[] => {
+                if (!fs.existsSync(dir)) return acc;
                 for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
                   const full = path.join(dir, ent.name);
                   if (ent.isDirectory()) {
@@ -17708,6 +17709,9 @@ export async function runIcmSelfTests(): Promise<{ passed: number }> {
                 return acc;
               };
               const bareKeyViolations = walkNonTestSrc(path.join(repoRootForTsc, 'src'));
+              walkNonTestSrc(path.join(repoRootForTsc, '.agents'), bareKeyViolations);
+              walkNonTestSrc(path.join(repoRootForTsc, 'skills'), bareKeyViolations);
+              walkNonTestSrc(path.join(repoRootForTsc, 'rules'), bareKeyViolations);
               const p9atStrictVal = validateOkfBundle(p9atBundle, { strict: true });
 
               assert(
