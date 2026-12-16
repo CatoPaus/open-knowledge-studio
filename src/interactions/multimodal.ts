@@ -1219,8 +1219,26 @@ export function evaluateTtsSegmentAudioQaAnswers(
 }
 
 /**
+ * Estimates the effective spoken character length of a TTS utterance by accounting for the spoken
+ * word expansion of multi-digit numbers/years (`1400`, `1702`, `1899`, `1944`, `1,2683`) and
+ * spelled-out 2–5 letter uppercase initialisms (`OUV`, `EU`, `OSS`, `TEK`), preventing numeral-dense
+ * ~620-char paragraphs from expanding past `gemini-3.8-flash-tts`'s ~60s single-utterance horizon.
+ */
+export function computeEffectiveTtsSpokenLength(text: string): number {
+  if (!text) return 0;
+  let extra = 0;
+  for (const m of text.matchAll(/\d{2,}/g)) {
+    extra += m[0].length * 8;
+  }
+  for (const m of text.matchAll(/\b[A-ZÆØÅÄÖÜ]{2,5}\b/g)) {
+    extra += m[0].length * 3;
+  }
+  return text.length + extra;
+}
+
+/**
  * Splits long TTS transcripts at natural paragraph (`\n\n`), Unicode UAX #29 (`Intl.Segmenter`) sentence,
- * or clause boundaries into chunks of at most `maxChars` characters without altering a single word of verified prose.
+ * or clause boundaries into chunks of at most `maxChars` effective spoken characters without altering a single word of verified prose.
  */
 export function splitTtsTranscriptIntoSafeChunks(
   text: string,
@@ -1229,7 +1247,8 @@ export function splitTtsTranscriptIntoSafeChunks(
 ): string[] {
   const cleaned = String(text || '').trim();
   if (!cleaned) return [];
-  if (cleaned.length <= maxChars) return [cleaned];
+  const effLen = (s: string): number => computeEffectiveTtsSpokenLength(s);
+  if (effLen(cleaned) <= maxChars) return [cleaned];
 
   const paragraphs = cleaned
     .split(/\n\s*\n/)
@@ -1253,15 +1272,15 @@ export function splitTtsTranscriptIntoSafeChunks(
   };
 
   const splitOversizedUnit = (unit: string): string[] => {
-    if (unit.length <= maxChars) return [unit];
+    if (effLen(unit) <= maxChars) return [unit];
     const sentences = segmentSentences(unit);
     const out: string[] = [];
     let cur = '';
     const flushOrPush = (piece: string) => {
-      if (piece.length <= maxChars) {
+      if (effLen(piece) <= maxChars) {
         if (!cur) {
           cur = piece;
-        } else if (cur.length + 1 + piece.length <= maxChars) {
+        } else if (effLen(cur) + 1 + effLen(piece) <= maxChars) {
           cur = `${cur} ${piece}`;
         } else {
           out.push(cur);
@@ -1281,7 +1300,7 @@ export function splitTtsTranscriptIntoSafeChunks(
       for (const cl of clauses) {
         if (!cBuf) {
           cBuf = cl;
-        } else if (cBuf.length + 1 + cl.length <= maxChars) {
+        } else if (effLen(cBuf) + 1 + effLen(cl) <= maxChars) {
           cBuf = `${cBuf} ${cl}`;
         } else {
           out.push(cBuf);
@@ -1303,7 +1322,7 @@ export function splitTtsTranscriptIntoSafeChunks(
   const chunks: string[] = [];
   let current = '';
   for (const para of paragraphs) {
-    if (para.length > maxChars) {
+    if (effLen(para) > maxChars) {
       if (current) {
         chunks.push(current);
         current = '';
@@ -1311,7 +1330,7 @@ export function splitTtsTranscriptIntoSafeChunks(
       chunks.push(...splitOversizedUnit(para));
     } else if (!current) {
       current = para;
-    } else if (current.length + 2 + para.length <= maxChars) {
+    } else if (effLen(current) + 2 + effLen(para) <= maxChars) {
       current = `${current}\n\n${para}`;
     } else {
       chunks.push(current);
@@ -1410,8 +1429,9 @@ export async function generateFlashTtsAudioInteraction(
   const hasOversizedMultiTurn =
     validTurns.length > 0 &&
     speakerMap.size >= 2 &&
-    (validTurns.some((t) => t.text.trim().length > maxChunkTextChars) ||
-      validTurns.reduce((sum, t) => sum + t.text.trim().length, 0) > MAX_TTS_CHARS_PER_CALL * 1.4);
+    (validTurns.some((t) => computeEffectiveTtsSpokenLength(t.text.trim()) > maxChunkTextChars) ||
+      validTurns.reduce((sum, t) => sum + computeEffectiveTtsSpokenLength(t.text.trim()), 0) >
+        MAX_TTS_CHARS_PER_CALL * 1.4);
 
   if (hasMultiSpeakerCustomVoice || hasOversizedMultiTurn) {
     const targetRate = options.sampleRate || 24000;
@@ -1550,7 +1570,7 @@ export async function generateFlashTtsAudioInteraction(
     const singleVoice = Array.from(speakerMap.values())[0] || resolvedVoice;
     const cleanedSingleForLen = singleText.replace(/\s*<(?:short|long)\s+pause>\s*$/i, '').trim();
 
-    if (cleanedSingleForLen.length > maxChunkTextChars) {
+    if (computeEffectiveTtsSpokenLength(cleanedSingleForLen) > maxChunkTextChars) {
       const targetRate = options.sampleRate || 24000;
       const safeChunks = splitTtsTranscriptIntoSafeChunks(
         cleanedSingleForLen,
@@ -1861,6 +1881,111 @@ export async function generateFlashTtsAudioInteraction(
   let wasFlagged = false;
   let bestCandidate: FlashTtsAudioResult | undefined;
   let bestDefectScore = Number.POSITIVE_INFINITY;
+  const allowClipSplit =
+    !(options.audioQa as Record<string, any> | undefined)?._isClipSplitSubchunk &&
+    leafExpectedTranscript.length >= 260;
+
+  const trySplitAndStitchOnClippedDefect = async (
+    clipReason: string
+  ): Promise<FlashTtsAudioResult | null> => {
+    if (!allowClipSplit) return null;
+    const halfBudget = Math.max(
+      140,
+      Math.ceil(computeEffectiveTtsSpokenLength(leafExpectedTranscript) * 0.56)
+    );
+    const subChunks = splitTtsTranscriptIntoSafeChunks(
+      leafExpectedTranscript,
+      halfBudget,
+      resolvedLang
+    );
+    if (
+      subChunks.length < 2 ||
+      subChunks.some((sc) => sc.length >= leafExpectedTranscript.length)
+    ) {
+      return null;
+    }
+    qaRetriesUsed++;
+    console.warn(
+      `[Stage 4 Audio QA]: Detected clipped speech in ${checkpointBase} (${clipReason}, ${leafExpectedTranscript.length} chars) -> splitting into ${subChunks.length} shorter sub-segments...`
+    );
+    const targetRate = options.sampleRate || 24000;
+    const intraPauseBytes = Buffer.alloc(Math.round(targetRate * 0.09) * 2, 0);
+    const subPcmSlices: Buffer[] = [];
+    const subFlagged: string[] = [checkpointBase];
+    const singleVoiceForSplit =
+      (validTurns[0]?.voice && validTurns[0].voice.trim()) ||
+      Array.from(speakerMap.values())[0] ||
+      resolvedVoice;
+    const singleStyleForSplit =
+      options.styleInstruction?.trim() || validTurns[0]?.style?.trim();
+
+    for (let sIdx = 0; sIdx < subChunks.length; sIdx++) {
+      const subQaCfg: FlashTtsAudioQaConfig & { _isClipSplitSubchunk?: boolean } = {
+        ...options.audioQa!,
+        maxQaRetries: Math.max(1, maxQaRetries - 1),
+        slotId: `${slotTag}${segSuffix}_part${sIdx + 1}`,
+        segmentIndex: undefined,
+        _isClipSplitSubchunk: true,
+      };
+      const subRes = await generateFlashTtsAudioInteraction({
+        transcriptText: subChunks[sIdx],
+        styleInstruction: singleStyleForSplit,
+        model: resolvedModel,
+        voice: singleVoiceForSplit,
+        languageCode: resolvedLang,
+        audioMimeType: 'audio/wav',
+        sampleRate: targetRate,
+        store: options.store,
+        maxRetries,
+        audioQa: subQaCfg,
+      });
+      totalTtsUsage.inputTokens += subRes.usage.inputTokens;
+      totalTtsUsage.thoughtsTokens += subRes.usage.thoughtsTokens;
+      totalTtsUsage.outputTokens += subRes.usage.outputTokens;
+      totalTtsUsage.totalTokens += subRes.usage.totalTokens;
+      for (const th of subRes.thoughts) {
+        if (!allLeafThoughts.includes(th)) allLeafThoughts.push(th);
+      }
+      if (subRes.qaTelemetry) {
+        qaDecisionTokens += subRes.qaTelemetry.decisionTokens;
+        qaRetriesUsed += subRes.qaTelemetry.totalRetries;
+        for (const fc of subRes.qaTelemetry.flaggedCheckpoints) {
+          if (!subFlagged.includes(fc)) subFlagged.push(fc);
+        }
+      }
+      const subMeta = parseWavMetadata(subRes.audioBuffer);
+      const pcmPart = subMeta.isWav
+        ? subRes.audioBuffer.subarray(subMeta.dataOffset, subMeta.dataOffset + subMeta.dataBytes)
+        : subRes.audioBuffer;
+      if (sIdx > 0 && subPcmSlices.length > 0 && intraPauseBytes.length > 0) {
+        subPcmSlices.push(intraPauseBytes);
+      }
+      subPcmSlices.push(pcmPart);
+    }
+
+    const stitched = ensureWavTrailingSilence(
+      wrapPcm16InWavHeader(Buffer.concat(subPcmSlices), targetRate, 1)
+    );
+    const stitchedMeta = parseWavMetadata(stitched);
+    return {
+      status: 'completed',
+      audioBuffer: stitched,
+      mimeType: 'audio/wav',
+      ext: '.wav',
+      ...(stitchedMeta.durationSeconds > 0
+        ? { durationSeconds: stitchedMeta.durationSeconds }
+        : {}),
+      thoughts: allLeafThoughts,
+      usage: totalTtsUsage,
+      qaTelemetry: {
+        evaluatedSegments: 1,
+        retriedSegments: 1,
+        totalRetries: qaRetriesUsed,
+        decisionTokens: qaDecisionTokens,
+        flaggedCheckpoints: subFlagged,
+      },
+    };
+  };
 
   for (let qaAttempt = 0; qaAttempt <= maxQaRetries; qaAttempt++) {
     // Evaluate raw pre-pad WAVs so zero-PCM room-tone padding never masks an abrupt mid-word EOF cut
@@ -1884,6 +2009,8 @@ export async function generateFlashTtsAudioInteraction(
         }
         const pcmReason = `clipped=1.00(pcm_eof_rms=${pcmTail.last20MsRms},max=${pcmTail.last20MsMax})`;
         if (qaAttempt < maxQaRetries) {
+          const splitRecovered = await trySplitAndStitchOnClippedDefect(pcmReason);
+          if (splitRecovered) return splitRecovered;
           qaRetriesUsed++;
           console.warn(
             `[Stage 4 Audio QA]: Detected mid-word PCM cutoff in ${checkpointBase} (${pcmReason}) -> re-synthesizing segment (${qaRetriesUsed}/${maxQaRetries})...`
@@ -1959,7 +2086,15 @@ export async function generateFlashTtsAudioInteraction(
         break;
       }
       wasFlagged = true;
+      const clippedScore =
+        typeof qaBatch.answers?.has_clipped_or_truncated_speech?.noul === 'number'
+          ? qaBatch.answers.has_clipped_or_truncated_speech.noul
+          : 0;
       if (qaAttempt < maxQaRetries) {
+        if (clippedScore >= defectThreshold) {
+          const splitRecovered = await trySplitAndStitchOnClippedDefect(verdict.reasons.join(', '));
+          if (splitRecovered) return splitRecovered;
+        }
         qaRetriesUsed++;
         console.warn(
           `[Stage 4 Audio QA]: Detected acoustic defect in ${checkpointBase} (${verdict.reasons.join(', ')}) -> re-synthesizing segment (${qaRetriesUsed}/${maxQaRetries})...`

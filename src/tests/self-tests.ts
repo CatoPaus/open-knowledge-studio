@@ -4,12 +4,12 @@ import * as os from 'os';
 import { execFileSync, spawnSync } from 'child_process';
 import { fileURLToPath } from 'url';
 
-import { DECISIONS_API_URL, DEFAULT_EN_UI_LOCALE, DEFAULT_ICM_LOCALE, DEFAULT_LOCKED_VOICE_VERBATIM_STYLE, DEFAULT_WAV_TRAILING_SILENCE_MS, FLASH_TTS_TERMINAL_PAUSE_TAG, GEMINI_4_CARBON_MODEL, GEMINI_4_HYDROGEN_MODEL, GEMINI_4_NEON_MODEL, GEMINI_DECISION_FALLBACK_MODEL, GEMINI_DECISION_MODEL, GEMINI_FLASH_TTS_MODEL, GEMINI_NANO_BANANA_MODEL, INTERACTIONS_API_URL, type IcmLocalePack, MAX_TTS_CHARS_PER_CALL, VOICES_API_URL, buildGoogleDecisionsRequestBody, buildInteractionInputSteps, buildJevDecisionsRequestBody, buildOpenAiDecisionsRequestBody, buildTtsSegmentAudioQaSpec, buildVoiceLockQaSpec, clampThinkingLevelForModel, computeVoiceLockFingerprint, condenseVoiceDesignPromptForRetry, createPromptedVoice, deleteStoredVoice, detectAbruptWavSpeechCutoff, detectMediaMimeAndExtension, ensureFlashTtsTerminalPauseTag, ensureWavTrailingSilence, ensureWorkspaceLockedVoice, evaluateDecisions, evaluateTtsSegmentAudioQaAnswers, evaluateVoiceLockQaAnswers, generateFlashTtsAudioInteraction, getPrebuiltStudioVoiceProfile, inferBcp47LanguageCode, isCustomVoiceId, isPrebuiltStudioVoiceName, loadDotEnvIfExists, loadStagePromptContract, loadWorkspaceLocale, mergeIcmLocalePack, normalizeDecisionAnswers, normalizeGemini4ModelId, parseWavMetadata, prepareFlashTtsLeafTranscript, renderPromptTemplate, resampleWav16BitMono, resolveOksModelStack, resolveWorkspaceLocalePath, routeStageComputeWithDecision, saveWorkspaceLocale, selectGemini4TierModel, splitTtsTranscriptIntoSafeChunks, streamGemini4Interaction, supportsMidConversationSystemInput, sanitizeStyleForLockedVoice, unwrapUtteranceFinalParenthetical, verifyVoiceLockSampleLexicalIntegrity, wrapPcm16InWavHeader } from '../interactions/index.js';
+import { DECISIONS_API_URL, DEFAULT_EN_UI_LOCALE, DEFAULT_ICM_LOCALE, DEFAULT_LOCKED_VOICE_VERBATIM_STYLE, DEFAULT_WAV_TRAILING_SILENCE_MS, FLASH_TTS_TERMINAL_PAUSE_TAG, GEMINI_4_CARBON_MODEL, GEMINI_4_HYDROGEN_MODEL, GEMINI_4_NEON_MODEL, GEMINI_DECISION_FALLBACK_MODEL, GEMINI_DECISION_MODEL, GEMINI_FLASH_TTS_MODEL, GEMINI_NANO_BANANA_MODEL, INTERACTIONS_API_URL, type IcmLocalePack, MAX_TTS_CHARS_PER_CALL, VOICES_API_URL, buildGoogleDecisionsRequestBody, buildInteractionInputSteps, buildJevDecisionsRequestBody, buildOpenAiDecisionsRequestBody, buildTtsSegmentAudioQaSpec, buildVoiceLockQaSpec, clampThinkingLevelForModel, computeEffectiveTtsSpokenLength, computeVoiceLockFingerprint, condenseVoiceDesignPromptForRetry, createPromptedVoice, deleteStoredVoice, detectAbruptWavSpeechCutoff, detectMediaMimeAndExtension, ensureFlashTtsTerminalPauseTag, ensureWavTrailingSilence, ensureWorkspaceLockedVoice, evaluateDecisions, evaluateTtsSegmentAudioQaAnswers, evaluateVoiceLockQaAnswers, generateFlashTtsAudioInteraction, getPrebuiltStudioVoiceProfile, inferBcp47LanguageCode, isCustomVoiceId, isPrebuiltStudioVoiceName, loadDotEnvIfExists, loadStagePromptContract, loadWorkspaceLocale, mergeIcmLocalePack, normalizeDecisionAnswers, normalizeGemini4ModelId, parseWavMetadata, prepareFlashTtsLeafTranscript, renderPromptTemplate, resampleWav16BitMono, resolveOksModelStack, resolveWorkspaceLocalePath, routeStageComputeWithDecision, saveWorkspaceLocale, selectGemini4TierModel, splitTtsTranscriptIntoSafeChunks, streamGemini4Interaction, supportsMidConversationSystemInput, sanitizeStyleForLockedVoice, unwrapUtteranceFinalParenthetical, verifyVoiceLockSampleLexicalIntegrity, wrapPcm16InWavHeader } from '../interactions/index.js';
 import { type OkfAdjudicationItem, appendBundleLog, applyIntermissionAdjudications, cleanGroundingLinks, curateOkfSources, decodeHtmlEntities, enrichBareDomainSourceTitle, extractHtmlModifiedFromSnippet, extractHtmlTitleFromSnippet, extractIntermissionAdjudications, extractPdfModifiedFromLatin1, findTrailingRelatedConceptsHeadingIndex, formatSourceUrlMiddleEllipsis, generateSourceSlugId, getCanonicalSourceDedupeKeys, getOkfTrustTier, healOrphanOkfFootnotes, inferSourceMimeTypeFromUrl, injectBidirectionalBundleLinks, inspectReferenceExtractionIntegrity, inspectSourceDomainProvenance, isDynamicClockEchoLastModified, isInternalConceptLinkBullet, isLowSignalGroundingUrl, isMultiRecordArchiveUrl, isOkfBlank, isOkfStale, isOkfStatusCurrent, isPdfBlockedByBrowserCsp, mergeConceptDocuments, mergeStage1PublicGapAddendum, normalizeCanonicalSourceUrl, normalizeHttpMimeType, normalizeOkfActor, normalizeOkfSources, normalizeOkfTags, parseOkfDocument, parseOkfTimestampMs, parsePdfDateToIso, regenerateBundleIndexes, resolveRedirect, sanitizeDominantScriptBpeOutliers, serializeOkfDocument, shouldUpgradeSourceTitle, stripTrailingEmptyCitationSection, stripTrailingPortalViewChrome, syncRunToBundle, transliterateNordicAscii, truncateSlugAtWordBoundary, validateOkfBundle } from '../okf/index.js';
 import { OKF_VIZ_CSS, OKF_VIZ_JS, detectIcmDomainMode, detectIcmLanguage, generateBundleVisualization, walkBundleConcepts } from '../viz/index.js';
 import { A2UI_BASIC_CATALOG_ID, A2UI_ICM_CATALOG_ID, A2UI_PING_PONG_MAX_HEADER_SIZE, A2UI_STUDIO_CSS, A2UI_STUDIO_JS, type A2uiEnvelopeMessage, type A2uiUpdateComponentsMessage, type A2uiUpdateDataModelMessage, DEFAULT_MAX_ARTIFACT_AUDIO_BYTES, DEFAULT_TARGET_ARTIFACT_HTML_BYTES, cleanChecklistLabel, closeActiveA2uiPingPongListener, extractChecklistGroupsFromMarkdown, extractDiagramsFromMarkdown, generateA2uiSurface, hasAntigravityBrowserCapability, isAllowedA2uiMediaUrl, normalizeStage2ForA2ui, setJsonPointer, startA2uiPingPongListener, syncA2uiToArtifactDir, validateA2uiSurfaceMessages } from '../a2ui/index.js';
 import { checkOkfBundleDrift, checkUpstreamSpecs, computeNormalizedSourceSha256, formatIcmPipelineStatus, formatOkfBundleDrift, getIcmPipelineStatus, getOkfBundleInventory, validateIcmWorkspace } from '../ops/index.js';
-import { type VerifyOkfOptions, buildDefaultVoiceLockPrompt, buildStage2AdjudicationsPreamble, classifyBlockRegisterHeuristic, directSemanticDualVoiceAssignment, enforceSemanticDualVoiceSlotBalance, ensureWorkspaceLocaleConfig, extractAttestedDottedAbbreviations, loadWorkspaceLayers, loadWorkspaceLayersWithDecisionRanking, mergeConsecutiveSpeakerTurns, prepareTextForStudioTts, resolveDownstreamRunId, resolveStage1PublicGapsFlow, resolveStage4LanguageCode, resolveStage4VoiceDesignPrompt, runStage1Flow, runStage2Flow, runStage3Flow, runStage4Flow, sanitizeSpokenJson, sanitizeTtsStyleInstruction, segmentStage4DialogueTurns, selectStage1GapCandidates, verifyOkfConcept } from '../pipeline/index.js';
+import { type VerifyOkfOptions, buildDefaultVoiceLockPrompt, buildStage2AdjudicationsPreamble, classifyBlockRegisterHeuristic, directSemanticDualVoiceAssignment, enforceSemanticDualVoiceSlotBalance, ensureWorkspaceLocaleConfig, extractAttestedDottedAbbreviations, loadWorkspaceLayers, loadWorkspaceLayersWithDecisionRanking, mergeConsecutiveSpeakerTurns, prepareTextForStudioTts, resolveDownstreamRunId, resolveStage1PublicGapsFlow, resolveStage4LanguageCode, resolveStage4VoiceDesignPrompt, runStage1Flow, runStage2Flow, runStage3Flow, runStage4Flow, sanitizeSpokenJson, sanitizeTtsStyleInstruction, segmentStage4DialogueTurns, selectStage1GapCandidates, stripTrailingJsonDelimiterLeak, verifyOkfConcept } from '../pipeline/index.js';
 
 const NB_NO_TEST_LOCALE: Partial<IcmLocalePack> = {
   bcp47: 'nb-NO',
@@ -17783,6 +17783,138 @@ export async function runIcmSelfTests(): Promise<{ passed: number }> {
                   p9auFallbackRes.usage.outputTokens === 0,
                 `P9.au defaults System-1 Decisions to gemini-decision-2 and automatically falls back to gemini-decision-1 on 404/429/5xx (attempted=${JSON.stringify(p9auAttemptedModels)})`
               );
+
+              // Phase P9.aw: Stage 2 structured-JSON trailing delimiter cleanup (`stripTrailingJsonDelimiterLeak`)
+              // + numeral-aware effective spoken TTS length & reactive midpoint Split-and-Stitch on clipped segments
+              {
+                const sanitizedStage2TitleObj = sanitizeSpokenJson({
+                  title: 'Bryggen i Bergen,"',
+                  trainingModules: [
+                    {
+                      title:
+                        "UNESCO-verdensarvstatus, historie og fremragende universell verdi (OUV)','",
+                      narration: 'Innskrevet i 1979.',
+                    },
+                    {
+                      title: 'Module 2: "The Hanseatic Wharf"',
+                      narration: 'Bevart tregårdsstruktur.',
+                    },
+                  ],
+                });
+
+                const bryggenTurn2 =
+                  'Arkitekturen på Bryggen består av langstrakte tregårder med gavlene vendt mot Vågen, bygd opp av tømrede loft og boder langs smale felles gårdspassasjer, med brannsikre steinkjellere fra 1400- og 1500-tallet i bakre del. Arkeologiske undersøkelser har påvist spor etter elleve storbranner i kulturlagene, og dagens stående trehusbebyggelse stammer i hovedsak fra gjenreisningen etter den store bybrannen i 1702, som fulgte middelalderens tomte- og byggemønster. Etter saneringer rundt 1899 til 1920, eksplosjonen på Vågen i 1944 og storbrannen i 1955 utgjør dagens bebyggelse omtrent én firedel av det opprinnelige omfanget. Nasjonalt teller Riksantikvaren og Stiftelsen Bryggen 65 fredete bygninger, mens UNESCOs OUV tekst og Bergen kommune ved Byantikvaren i sine bygningsbeskrivelser opererer med en snevrere avgrensning på sekstito hus fordelt på rester av tolv gårder, 5 dobbelgårder og 2 enkeltgårder.';
+                const bryggenChunks = splitTtsTranscriptIntoSafeChunks(
+                  bryggenTurn2,
+                  MAX_TTS_CHARS_PER_CALL,
+                  'nb-NO'
+                );
+
+                // Verify reactive midpoint Split-and-Stitch when a >=260-char multi-sentence leaf clips
+                const origFetchP9aw = globalThis.fetch;
+                const prevKeyP9aw = process.env.GEMINI_API_KEY;
+                process.env.GEMINI_API_KEY = 'test-p9aw-key';
+                const p9awTtsTexts: string[] = [];
+                let p9awDecisionCount = 0;
+                const cleanSubPcm = Buffer.alloc(2400 * 2);
+                for (let i = 0; i < 2400; i++) {
+                  const env = i < 1200 ? 1 : Math.max(0.01, 1 - (i - 1200) / 1100);
+                  cleanSubPcm.writeInt16LE(
+                    Math.round(2400 * env * Math.sin((2 * Math.PI * 220 * i) / 24000)),
+                    i * 2
+                  );
+                }
+                const cleanSubWav = wrapPcm16InWavHeader(cleanSubPcm, 24000, 1);
+
+                let p9awSplitRes: Awaited<ReturnType<typeof generateFlashTtsAudioInteraction>>;
+                globalThis.fetch = (async (reqUrl: RequestInfo | URL, reqInit?: RequestInit) => {
+                  const u = String(reqUrl);
+                  if (u === INTERACTIONS_API_URL) {
+                    const body = JSON.parse(String(reqInit?.body || '{}'));
+                    const txt = String(body?.input?.[0]?.content?.[0]?.text || '');
+                    p9awTtsTexts.push(txt);
+                    return new Response(
+                      JSON.stringify({
+                        id: `tts_p9aw_${p9awTtsTexts.length}`,
+                        status: 'completed',
+                        steps: [
+                          {
+                            type: 'model_output',
+                            content: [
+                              {
+                                type: 'audio',
+                                mime_type: 'audio/wav',
+                                data: cleanSubWav.toString('base64'),
+                              },
+                            ],
+                          },
+                        ],
+                        usage: { total_input_tokens: 30, total_output_tokens: 60, total_tokens: 90 },
+                      }),
+                      { status: 200, headers: { 'content-type': 'application/json' } }
+                    );
+                  }
+                  if (u === DECISIONS_API_URL) {
+                    p9awDecisionCount++;
+                    const isInitialClipped = p9awDecisionCount === 1;
+                    return new Response(
+                      JSON.stringify({
+                        model: GEMINI_DECISION_MODEL,
+                        answers: {
+                          has_unscripted_or_hallucinated_speech: { type: 'noul', noul: 0.04 },
+                          has_clipped_or_truncated_speech: {
+                            type: 'noul',
+                            noul: isInitialClipped ? 0.91 : 0.06,
+                          },
+                          has_severe_vocal_glitch_or_mispronunciation: { type: 'noul', noul: 0.05 },
+                        },
+                        usage: { total_input_tokens: 50, total_output_tokens: 0, total_tokens: 50 },
+                      }),
+                      { status: 200, headers: { 'content-type': 'application/json' } }
+                    );
+                  }
+                  throw new Error(`Unexpected fetch in P9.aw: ${u}`);
+                }) as typeof fetch;
+
+                const twoSentence320 =
+                  'Dette første avsnittet gjennomgår brannsikring av historiske tregårder langs kaiområdet med tydelige kontrollpunkter for daglig drift. Det andre avsnittet forklarer hvordan vaktmester og leietakere varsler brannvesenet umiddelbart ved røykutvikling eller feil på detektorsløyfen.';
+                try {
+                  p9awSplitRes = await generateFlashTtsAudioInteraction({
+                    transcriptText: twoSentence320,
+                    voice: 'Sulafat',
+                    languageCode: 'nb-NO',
+                    sampleRate: 24000,
+                    audioQa: {
+                      enabled: true,
+                      slotId: 'module_01',
+                      segmentIndex: 2,
+                      maxQaRetries: 2,
+                    },
+                  });
+                } finally {
+                  globalThis.fetch = origFetchP9aw;
+                  if (prevKeyP9aw === undefined) delete process.env.GEMINI_API_KEY;
+                  else process.env.GEMINI_API_KEY = prevKeyP9aw;
+                }
+
+                assert(
+                  stripTrailingJsonDelimiterLeak("Heading (OUV)','") === 'Heading (OUV)' &&
+                    sanitizedStage2TitleObj.title === 'Bryggen i Bergen' &&
+                    sanitizedStage2TitleObj.trainingModules[0].title ===
+                      'UNESCO-verdensarvstatus, historie og fremragende universell verdi (OUV)' &&
+                    sanitizedStage2TitleObj.trainingModules[1].title ===
+                      'Module 2: "The Hanseatic Wharf"' &&
+                    computeEffectiveTtsSpokenLength('1400 1702 1955 OUV') > 100 &&
+                    bryggenChunks.length === 2 &&
+                    bryggenChunks[0].length < 500 &&
+                    bryggenChunks[1].length < 500 &&
+                    p9awTtsTexts.length === 3 &&
+                    p9awDecisionCount === 3 &&
+                    p9awSplitRes.qaTelemetry?.retriedSegments === 1 &&
+                    parseWavMetadata(p9awSplitRes.audioBuffer).isWav,
+                  `P9.aw strips trailing Stage 2 JSON delimiter leaks on titles, balances year-dense TTS chunks (<500 chars on Bryggen module_01), and recovers clipped >=260-char segments via midpoint Split-and-Stitch (chunks=${JSON.stringify(bryggenChunks.map((c) => c.length))}, ttsCalls=${p9awTtsTexts.length})`
+                );
+              }
             } finally {
               fs.rmSync(p9aqTmp, { recursive: true, force: true });
             }

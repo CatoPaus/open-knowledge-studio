@@ -1982,6 +1982,34 @@ export function sanitizeSpokenScript(
   return out.replace(/\n{3,}/g, '\n\n').trim();
 }
 
+const STAGE2_HEADING_ARTIFACT_KEYS = new Set([
+  'title',
+  'heading',
+  'subtitle',
+  'grouptitle',
+  'category',
+  'pillar',
+  'label',
+  'module',
+  'sectiontitle',
+  'slottitle',
+]);
+
+/**
+ * Strips stray trailing structured-JSON list/property delimiter fragments (such as `','`, `","`,
+ * `,'`, or `',`) and unmatched trailing single underscores occasionally leaked onto Stage 2 title
+ * or heading fields by LLM structured output decoding, while preserving legitimate balanced quotes.
+ */
+export function stripTrailingJsonDelimiterLeak(text: string): string {
+  if (!text) return '';
+  let cleaned = text.trim();
+  cleaned = cleaned.replace(/(?:['"]\s*,\s*['"]|,\s*['"]|['"]\s*,)+\s*$/g, '').trim();
+  if (/_$/.test(cleaned) && (cleaned.match(/_/g) || []).length === 1) {
+    cleaned = cleaned.replace(/_+$/, '').trim();
+  }
+  return cleaned;
+}
+
 /**
  * Recursively applies `sanitizeSpokenScript()` across all string values in a parsed Stage 2 JSON
  * payload. When `allowedSourceIds` is provided, keeps verified Stage 1 `[^id]` citations on prose
@@ -2000,7 +2028,12 @@ export function sanitizeSpokenJson<T>(
   const effectiveUrlMap = effectiveIds ? urlToSourceId : undefined;
 
   if (typeof value === 'string') {
-    return sanitizeSpokenScript(value, effectiveIds, effectiveUrlMap) as unknown as T;
+    const sanitized = sanitizeSpokenScript(value, effectiveIds, effectiveUrlMap);
+    const finalized =
+      keyLower && STAGE2_HEADING_ARTIFACT_KEYS.has(keyLower)
+        ? stripTrailingJsonDelimiterLeak(sanitized)
+        : sanitized;
+    return finalized as unknown as T;
   }
   if (Array.isArray(value)) {
     return value.map((item) =>
