@@ -5,6 +5,7 @@ import { executeWithRetryAndFallback, getApiKey, type InteractionUsageTelemetry 
 import {
   type ComputeTier,
   DECISIONS_API_URL,
+  GEMINI_DECISION_FALLBACK_MODEL,
   GEMINI_DECISION_MODEL,
   INTERACTIONS_API_REVISION,
   type ThinkingLevel,
@@ -89,7 +90,7 @@ export interface DecisionBatchResult {
 
 /**
  * Formats questions and multimodal inputs for Google's `POST /v1beta/decisions` endpoint
- * (`gemini-decision-1`), matching the canonical `noul` / `choice` / `string[]` `score` wire schema.
+ * (`gemini-decision-2` / `gemini-decision-1`), matching the canonical `noul` / `choice` / `string[]` `score` wire schema.
  */
 export function buildGoogleDecisionsRequestBody(
   input: DecisionInput,
@@ -413,7 +414,7 @@ async function runGenerativeDecisionFallback(
 
 /**
  * Evaluates a batch of bounded `noul`, `choice`, and `score` questions in a single forward pass
- * (`0` output tokens on native Decision APIs: Google `gemini-decision-1`, TypeSafe `Jev` / `Clef`,
+ * (`0` output tokens on native Decision APIs: Google `gemini-decision-2`, TypeSafe `Jev` / `Clef`,
  * or OpenAI `Decisions`), with optional automatic same-key fallback to `gemini-4-hydrogen` (`LOW`)
  * and automatic `decision_trace.json` logging when `stageDir` + `checkpoint` are supplied.
  */
@@ -500,20 +501,32 @@ export async function evaluateDecisions(options: {
     } else {
       const apiKey = getApiKey();
       const endpoint = process.env.OKS_GOOGLE_DECISIONS_URL || DECISIONS_API_URL;
-      const body = buildGoogleDecisionsRequestBody(options.input, options.questions, targetModel);
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Api-Revision': INTERACTIONS_API_REVISION,
-          'x-goog-api-key': apiKey,
-        },
-        body: JSON.stringify(body),
-      });
+      const sendGoogleDecision = async (mdl: string) =>
+        fetch(endpoint, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Api-Revision': INTERACTIONS_API_REVISION,
+            'x-goog-api-key': apiKey,
+          },
+          body: JSON.stringify(buildGoogleDecisionsRequestBody(options.input, options.questions, mdl)),
+        });
+
+      let usedGoogleModel = targetModel;
+      let res = await sendGoogleDecision(usedGoogleModel);
+      if (
+        !res.ok &&
+        usedGoogleModel === GEMINI_DECISION_MODEL &&
+        (res.status === 404 || res.status === 429 || res.status >= 500)
+      ) {
+        await res.text().catch(() => '');
+        usedGoogleModel = GEMINI_DECISION_FALLBACK_MODEL;
+        res = await sendGoogleDecision(usedGoogleModel);
+      }
       if (!res.ok) {
         const errText = await res.text();
         const err: any = new Error(
-          `Gemini Decisions API Error (${targetModel}) [${res.status} ${res.statusText}]: ${errText}`
+          `Gemini Decisions API Error (${usedGoogleModel}) [${res.status} ${res.statusText}]: ${errText}`
         );
         err.statusCode = res.status;
         throw err;
@@ -525,7 +538,7 @@ export async function evaluateDecisions(options: {
       const outToks = Number(rawUsage.total_output_tokens ?? 0);
       batchResult = {
         provider: 'google',
-        model: targetModel,
+        model: usedGoogleModel,
         latencyMs: Date.now() - startMs,
         answers,
         usage: {

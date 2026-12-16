@@ -1439,7 +1439,7 @@ export async function harvestOpenLicensedMedia(
           if (docProb >= 0.55 || matchProb < 0.7) {
             visualQaRejectedCount++;
             skippedReasons.push(
-              `${cand.title}: filtered by gemini-decision-1 (docProb=${docProb.toFixed(2)}, subjectMatch=${matchProb.toFixed(2)}).`
+              `${cand.title}: filtered by gemini-decision-2 (docProb=${docProb.toFixed(2)}, subjectMatch=${matchProb.toFixed(2)}).`
             );
             continue;
           }

@@ -4,7 +4,7 @@ import * as os from 'os';
 import { execFileSync, spawnSync } from 'child_process';
 import { fileURLToPath } from 'url';
 
-import { DECISIONS_API_URL, DEFAULT_EN_UI_LOCALE, DEFAULT_ICM_LOCALE, DEFAULT_LOCKED_VOICE_VERBATIM_STYLE, DEFAULT_WAV_TRAILING_SILENCE_MS, FLASH_TTS_TERMINAL_PAUSE_TAG, GEMINI_4_CARBON_MODEL, GEMINI_4_HYDROGEN_MODEL, GEMINI_4_NEON_MODEL, GEMINI_DECISION_MODEL, GEMINI_FLASH_TTS_MODEL, GEMINI_NANO_BANANA_MODEL, INTERACTIONS_API_URL, type IcmLocalePack, MAX_TTS_CHARS_PER_CALL, VOICES_API_URL, buildGoogleDecisionsRequestBody, buildInteractionInputSteps, buildJevDecisionsRequestBody, buildOpenAiDecisionsRequestBody, buildTtsSegmentAudioQaSpec, buildVoiceLockQaSpec, clampThinkingLevelForModel, computeVoiceLockFingerprint, condenseVoiceDesignPromptForRetry, createPromptedVoice, deleteStoredVoice, detectAbruptWavSpeechCutoff, detectMediaMimeAndExtension, ensureFlashTtsTerminalPauseTag, ensureWavTrailingSilence, ensureWorkspaceLockedVoice, evaluateDecisions, evaluateTtsSegmentAudioQaAnswers, evaluateVoiceLockQaAnswers, generateFlashTtsAudioInteraction, getPrebuiltStudioVoiceProfile, inferBcp47LanguageCode, isCustomVoiceId, isPrebuiltStudioVoiceName, loadDotEnvIfExists, loadStagePromptContract, loadWorkspaceLocale, mergeIcmLocalePack, normalizeDecisionAnswers, normalizeGemini4ModelId, parseWavMetadata, prepareFlashTtsLeafTranscript, renderPromptTemplate, resampleWav16BitMono, resolveOksModelStack, resolveWorkspaceLocalePath, routeStageComputeWithDecision, saveWorkspaceLocale, selectGemini4TierModel, splitTtsTranscriptIntoSafeChunks, streamGemini4Interaction, supportsMidConversationSystemInput, sanitizeStyleForLockedVoice, unwrapUtteranceFinalParenthetical, verifyVoiceLockSampleLexicalIntegrity, wrapPcm16InWavHeader } from '../interactions/index.js';
+import { DECISIONS_API_URL, DEFAULT_EN_UI_LOCALE, DEFAULT_ICM_LOCALE, DEFAULT_LOCKED_VOICE_VERBATIM_STYLE, DEFAULT_WAV_TRAILING_SILENCE_MS, FLASH_TTS_TERMINAL_PAUSE_TAG, GEMINI_4_CARBON_MODEL, GEMINI_4_HYDROGEN_MODEL, GEMINI_4_NEON_MODEL, GEMINI_DECISION_FALLBACK_MODEL, GEMINI_DECISION_MODEL, GEMINI_FLASH_TTS_MODEL, GEMINI_NANO_BANANA_MODEL, INTERACTIONS_API_URL, type IcmLocalePack, MAX_TTS_CHARS_PER_CALL, VOICES_API_URL, buildGoogleDecisionsRequestBody, buildInteractionInputSteps, buildJevDecisionsRequestBody, buildOpenAiDecisionsRequestBody, buildTtsSegmentAudioQaSpec, buildVoiceLockQaSpec, clampThinkingLevelForModel, computeVoiceLockFingerprint, condenseVoiceDesignPromptForRetry, createPromptedVoice, deleteStoredVoice, detectAbruptWavSpeechCutoff, detectMediaMimeAndExtension, ensureFlashTtsTerminalPauseTag, ensureWavTrailingSilence, ensureWorkspaceLockedVoice, evaluateDecisions, evaluateTtsSegmentAudioQaAnswers, evaluateVoiceLockQaAnswers, generateFlashTtsAudioInteraction, getPrebuiltStudioVoiceProfile, inferBcp47LanguageCode, isCustomVoiceId, isPrebuiltStudioVoiceName, loadDotEnvIfExists, loadStagePromptContract, loadWorkspaceLocale, mergeIcmLocalePack, normalizeDecisionAnswers, normalizeGemini4ModelId, parseWavMetadata, prepareFlashTtsLeafTranscript, renderPromptTemplate, resampleWav16BitMono, resolveOksModelStack, resolveWorkspaceLocalePath, routeStageComputeWithDecision, saveWorkspaceLocale, selectGemini4TierModel, splitTtsTranscriptIntoSafeChunks, streamGemini4Interaction, supportsMidConversationSystemInput, sanitizeStyleForLockedVoice, unwrapUtteranceFinalParenthetical, verifyVoiceLockSampleLexicalIntegrity, wrapPcm16InWavHeader } from '../interactions/index.js';
 import { type OkfAdjudicationItem, appendBundleLog, applyIntermissionAdjudications, cleanGroundingLinks, curateOkfSources, decodeHtmlEntities, enrichBareDomainSourceTitle, extractHtmlModifiedFromSnippet, extractHtmlTitleFromSnippet, extractIntermissionAdjudications, extractPdfModifiedFromLatin1, findTrailingRelatedConceptsHeadingIndex, formatSourceUrlMiddleEllipsis, generateSourceSlugId, getCanonicalSourceDedupeKeys, getOkfTrustTier, healOrphanOkfFootnotes, inferSourceMimeTypeFromUrl, injectBidirectionalBundleLinks, inspectReferenceExtractionIntegrity, inspectSourceDomainProvenance, isDynamicClockEchoLastModified, isInternalConceptLinkBullet, isLowSignalGroundingUrl, isMultiRecordArchiveUrl, isOkfBlank, isOkfStale, isOkfStatusCurrent, isPdfBlockedByBrowserCsp, mergeConceptDocuments, mergeStage1PublicGapAddendum, normalizeCanonicalSourceUrl, normalizeHttpMimeType, normalizeOkfActor, normalizeOkfSources, normalizeOkfTags, parseOkfDocument, parseOkfTimestampMs, parsePdfDateToIso, regenerateBundleIndexes, resolveRedirect, sanitizeDominantScriptBpeOutliers, serializeOkfDocument, shouldUpgradeSourceTitle, stripTrailingEmptyCitationSection, stripTrailingPortalViewChrome, syncRunToBundle, transliterateNordicAscii, truncateSlugAtWordBoundary, validateOkfBundle } from '../okf/index.js';
 import { OKF_VIZ_CSS, OKF_VIZ_JS, detectIcmDomainMode, detectIcmLanguage, generateBundleVisualization, walkBundleConcepts } from '../viz/index.js';
 import { A2UI_BASIC_CATALOG_ID, A2UI_ICM_CATALOG_ID, A2UI_PING_PONG_MAX_HEADER_SIZE, A2UI_STUDIO_CSS, A2UI_STUDIO_JS, type A2uiEnvelopeMessage, type A2uiUpdateComponentsMessage, type A2uiUpdateDataModelMessage, DEFAULT_MAX_ARTIFACT_AUDIO_BYTES, DEFAULT_TARGET_ARTIFACT_HTML_BYTES, cleanChecklistLabel, closeActiveA2uiPingPongListener, extractChecklistGroupsFromMarkdown, extractDiagramsFromMarkdown, generateA2uiSurface, hasAntigravityBrowserCapability, isAllowedA2uiMediaUrl, normalizeStage2ForA2ui, setJsonPointer, startA2uiPingPongListener, syncA2uiToArtifactDir, validateA2uiSurfaceMessages } from '../a2ui/index.js';
@@ -17720,6 +17720,64 @@ export async function runIcmSelfTests(): Promise<{ passed: number }> {
                   p9atStrictVal.errors === 0 &&
                   p9atStrictVal.warnings === 0,
                 `P9.at enforces pure OKF v0.3 §4.1 x-okstudio-* extension keys with zero bare legacy keys in src/ (violations=${JSON.stringify(bareKeyViolations)}, val=${JSON.stringify(p9atStrictVal.findings)})`
+              );
+
+              // Phase P9.au: `gemini-decision-2` default System-1 Decision Engine + resilient `gemini-decision-1` 0-output-token fallback
+              const p9auStack = resolveOksModelStack({ env: { GEMINI_API_KEY: 'test-p9au-key' } });
+              const p9auAttemptedModels: string[] = [];
+              const prevEnvKeyP9au = process.env.GEMINI_API_KEY;
+              const origFetchP9au = globalThis.fetch;
+              let p9auFallbackRes: Awaited<ReturnType<typeof evaluateDecisions>>;
+              process.env.GEMINI_API_KEY = 'test-p9au-key';
+              globalThis.fetch = (async (_input: string | URL | Request, init?: RequestInit) => {
+                const bodyObj = JSON.parse(String(init?.body || '{}'));
+                p9auAttemptedModels.push(String(bodyObj.model || ''));
+                if (bodyObj.model === 'gemini-decision-2') {
+                  return new Response(
+                    JSON.stringify({ error: { message: 'Temporary capacity spike', code: 'unavailable' } }),
+                    { status: 503, statusText: 'Service Unavailable', headers: { 'content-type': 'application/json' } }
+                  );
+                }
+                return new Response(
+                  JSON.stringify({
+                    answers: {
+                      is_clean: { type: 'noul', noul: 0.96, confidence: 0.96 },
+                    },
+                    usage: { total_input_tokens: 42, total_output_tokens: 0, total_tokens: 42 },
+                  }),
+                  { status: 200, headers: { 'content-type': 'application/json' } }
+                );
+              }) as typeof fetch;
+              try {
+                p9auFallbackRes = await evaluateDecisions({
+                  allowGenerativeFallback: false,
+                  input: [{ type: 'text', text: 'Multimodal QA fallback check.' }],
+                  questions: {
+                    is_clean: {
+                      type: 'noul',
+                      instructions: 'Is the artifact clean?',
+                      trueDescription: 'Clean.',
+                      falseDescription: 'Defective.',
+                    },
+                  },
+                });
+              } finally {
+                globalThis.fetch = origFetchP9au;
+                if (prevEnvKeyP9au === undefined) delete process.env.GEMINI_API_KEY;
+                else process.env.GEMINI_API_KEY = prevEnvKeyP9au;
+              }
+
+              assert(
+                GEMINI_DECISION_MODEL === 'gemini-decision-2' &&
+                  GEMINI_DECISION_FALLBACK_MODEL === 'gemini-decision-1' &&
+                  p9auStack.decisionModel === 'gemini-decision-2' &&
+                  p9auAttemptedModels.length === 2 &&
+                  p9auAttemptedModels[0] === 'gemini-decision-2' &&
+                  p9auAttemptedModels[1] === 'gemini-decision-1' &&
+                  p9auFallbackRes.model === 'gemini-decision-1' &&
+                  p9auFallbackRes.answers.is_clean?.noul === 0.96 &&
+                  p9auFallbackRes.usage.outputTokens === 0,
+                `P9.au defaults System-1 Decisions to gemini-decision-2 and automatically falls back to gemini-decision-1 on 404/429/5xx (attempted=${JSON.stringify(p9auAttemptedModels)})`
               );
             } finally {
               fs.rmSync(p9aqTmp, { recursive: true, force: true });

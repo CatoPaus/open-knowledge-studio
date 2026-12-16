@@ -132,7 +132,7 @@ if (mode === 'pre-tool-use') {
       process.stdout.write(
         JSON.stringify({
           decision: 'deny',
-          reason: `Blocked by ICM Gemini 4 Guard: Legacy model "${forbiddenLegacyMatch[0]}" is forbidden. Use "auto", "gemini-4-hydrogen", "gemini-4-neon", "gemini-4-carbon", or "gemini-decision-1".`
+          reason: `Blocked by ICM Gemini 4 Guard: Legacy model "${forbiddenLegacyMatch[0]}" is forbidden. Use "auto", "gemini-4-hydrogen", "gemini-4-neon", "gemini-4-carbon", or "gemini-decision-2".`
         })
       );
       process.exit(0);

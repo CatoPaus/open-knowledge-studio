@@ -903,7 +903,7 @@ export async function runStage3Flow(input: {
         ...(slot.referenceImages.length > 0 ? { referenceImages: slot.referenceImages } : {}),
       });
 
-      // Checkpoint 4 — Multimodal Visual Text-Leak QA Gate (`gemini-decision-1` `0` output tokens)
+      // Checkpoint 4 — Multimodal Visual Text-Leak QA Gate (`gemini-decision-2` `0` output tokens)
       let qaTokens = 0;
       let regenerated = false;
       const wantsTextFree =
@@ -1572,7 +1572,7 @@ export function enforceSemanticDualVoiceSlotBalance(
 
 /**
  * Checkpoint 5 — Stage 4 Semantic Voice Register Director:
- * Evaluates all Stage 4 paragraph blocks in a single batched Decision call (`gemini-decision-1`
+ * Evaluates all Stage 4 paragraph blocks in a single batched Decision call (`gemini-decision-2`
  * `choice` per block, `0` output tokens, ~150 ms) to assign `'primary'` vs `'secondary'` speaker
  * based strictly on content register and gravity, with automatic fallback to `gemini-4-hydrogen` (`LOW`)
  * JSON classification if a Decision endpoint is unavailable.

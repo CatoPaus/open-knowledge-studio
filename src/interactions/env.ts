@@ -97,7 +97,8 @@ loadDotEnvIfExists();
 export const GEMINI_4_HYDROGEN_MODEL = 'gemini-4-hydrogen' as const;
 export const GEMINI_4_NEON_MODEL = 'gemini-4-neon' as const;
 export const GEMINI_4_CARBON_MODEL = 'gemini-4-carbon' as const;
-export const GEMINI_DECISION_MODEL = 'gemini-decision-1' as const;
+export const GEMINI_DECISION_MODEL = 'gemini-decision-2' as const;
+export const GEMINI_DECISION_FALLBACK_MODEL = 'gemini-decision-1' as const;
 export const GEMINI_NANO_BANANA_MODEL = 'gemini-nano-banana-3' as const;
 export const GEMINI_FLASH_TTS_MODEL = 'gemini-3.8-flash-tts' as const;
 export const GEMINI_OMNI_VIDEO_MODEL = 'gemini-omni-1.2-flash' as const;
@@ -219,7 +220,7 @@ export interface OksResolvedModelStack {
 /**
  * Deterministically resolves the active role-based model stack (`< 1 ms`, 0 network calls).
  * Whenever `GEMINI_API_KEY` (`GOOGLE_API_KEY` / `GOOGLE_GENAI_API_KEY`) is detected, Google's
- * Gemini 4 tier trio (`hydrogen` -> `neon` -> `carbon`) + `gemini-decision-1` wins Priority #1
+ * Gemini 4 tier trio (`hydrogen` -> `neon` -> `carbon`) + `gemini-decision-2` wins Priority #1
  * unless explicitly overridden in `workspace/_config/models.json` or `OKS_*_MODEL` env vars.
  */
 export function resolveOksModelStack(options?: {

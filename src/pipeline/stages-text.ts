@@ -534,7 +534,7 @@ export async function runStage1Flow(input: {
   const allSearchQueries = [...stage1Response.searchQueries];
   const allThoughts = [...stage1Response.thoughts];
 
-  // Checkpoint 1.5 — Automated Public Conflict & Gap-Resolution Pass (`gemini-decision-1` + Turn-2 `system_input`)
+  // Checkpoint 1.5 — Automated Public Conflict & Gap-Resolution Pass (`gemini-decision-2` + Turn-2 `system_input`)
   let gapResolutionSummary: Stage1GapResolutionTelemetry | undefined;
   if (contract.useGoogleSearch && input.autoResolveGaps !== false) {
     try {

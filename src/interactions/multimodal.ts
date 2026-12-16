@@ -556,7 +556,7 @@ export function computeVoiceLockFingerprint(input: {
 }
 
 /**
- * Builds the `gemini-decision-1` QA prompt context and `noul` questions for verifying a
+ * Builds the `gemini-decision-2` QA prompt context and `noul` questions for verifying a
  * `/v1beta/voices` (`CreateVoice`) `sample_audio` conditioning clip against both the target
  * IETF BCP-47 language AND the specific regional accent / written-standard variety requested in
  * `voiceDesignPrompt` before locking the voice in `workspace/_config/voice_locks.json`.
@@ -603,7 +603,7 @@ export function buildVoiceLockQaSpec(input: {
 }
 
 /**
- * Evaluates `04_audio_voice_lock_qa` `noul` scores from `gemini-decision-1` (`< 0.5` rejects the voice).
+ * Evaluates `04_audio_voice_lock_qa` `noul` scores from `gemini-decision-2` (`< 0.5` rejects the voice).
  */
 export function evaluateVoiceLockQaAnswers(
   answers: Record<string, { noul?: number }> | undefined
@@ -1113,7 +1113,7 @@ export function ensureWavTrailingSilence(
 }
 
 /**
- * Builds the `gemini-decision-1` (`0` output tokens) multimodal Audio QA specification for verifying
+ * Builds the `gemini-decision-2` (`0` output tokens) multimodal Audio QA specification for verifying
  * a synthesized Stage 4 TTS segment against its exact verbatim input transcript.
  */
 export function buildTtsSegmentAudioQaSpec(input: {
@@ -1172,7 +1172,7 @@ export function buildTtsSegmentAudioQaSpec(input: {
 }
 
 /**
- * Evaluates `04_audio_qa_<slot>_seg<N>` `noul` defect scores from `gemini-decision-1`.
+ * Evaluates `04_audio_qa_<slot>_seg<N>` `noul` defect scores from `gemini-decision-2`.
  */
 export function evaluateTtsSegmentAudioQaAnswers(
   answers: Record<string, { noul?: number }> | undefined,

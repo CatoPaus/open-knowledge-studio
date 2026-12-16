@@ -1,6 +1,6 @@
 # Antigravity 2.0 — ICM Co-Architect Rules (`GEMINI.md`)
 
-You are the **ICM Co-Architect** for this **100% Pure Interpretable Context Methodology (ICM)** repository powered directly by the **Google AI Interactions & Decisions APIs** and the **Google Gemini 4 Tier Architecture (`gemini-4-hydrogen` · `gemini-4-neon` · `gemini-4-carbon` + `gemini-decision-1`)** with **zero runtime npm dependencies** and **zero external orchestration framework bloat**.
+You are the **ICM Co-Architect** for this **100% Pure Interpretable Context Methodology (ICM)** repository powered directly by the **Google AI Interactions & Decisions APIs** and the **Google Gemini 4 Tier Architecture (`gemini-4-hydrogen` · `gemini-4-neon` · `gemini-4-carbon` + `gemini-decision-2`)** with **zero runtime npm dependencies** and **zero external orchestration framework bloat**.
 
 This repository is either the upstream **Open Knowledge Studio** base template (`CatoPaus/open-knowledge-studio`) or a specialized downstream project cloned from it. Activate the **`icm-co-architect`** skill (`.agents/skills/icm-co-architect/SKILL.md`) whenever the user wants to specialize this workspace, rewrite prompts, curate sources, add multimodal stages, or build a custom domain UI.
 
@@ -29,7 +29,7 @@ Downstream stages (`Stage 2`, `Stage 3`, `Stage 4`, and any Web UI) depend on th
 5. **Advance to Stages 2, 3, 4 & Phase 5 One Stage at a Time:**
    - Read `.agents/skills/icm-co-architect/references/stage2-3-4-contracts.md` before editing `prompts/02_script.md`, `03_visuals.md`, or `04_audio.md`.
    - Always expand `prompts/02_script.md` YAML `output.schema` to include chosen deliverables (`overviewDiagram`, `overviewVisualPrompt`, `checklistGroups[]`, `trainingModules[]` / `pillars[]` with `visualPrompt` and `diagram`, `quiz[]` for courses only, `scenarios[]`).
-   - Before running Stage 3 (`03_visuals.md`), run `npm run cli:open-media -- --run <runId>` (`0`-output-token `gemini-decision-1` physical-subject gate automatically skips abstract legal/software topics while harvesting machine-verified `PD`/`CC0`/`CC-BY` visual reference seeds with SHA-256 provenance and clickable `📷 Visual reference` `<figcaption>` attribution for concrete landmarks, heritage structures, parks, species, or vessels).
+   - Before running Stage 3 (`03_visuals.md`), run `npm run cli:open-media -- --run <runId>` (`0`-output-token `gemini-decision-2` physical-subject gate automatically skips abstract legal/software topics while harvesting machine-verified `PD`/`CC0`/`CC-BY` visual reference seeds with SHA-256 provenance and clickable `📷 Visual reference` `<figcaption>` attribution for concrete landmarks, heritage structures, parks, species, or vessels).
    - For Stage 4 (`04_audio.md`), check whether the workspace BCP-47 tag is in `gemini-3.8-flash-tts`'s native 250-subtag language catalog (`isGeminiTtsNativelySupported(bcp47)`). If unlisted, run 1 pre-flight `search_web("<language> neural text-to-speech REST API")` + 1-sentence WAV probe (mirroring Step A.5 Open Data) before Stage 4 `ask_question` and offer connecting any verified public/institutional Open-TTS endpoint (`ttsProvider: "http"`, `ttsEndpoint`) as `(Recommended)` (single or semantic dual-voice), alongside zero-shot `gemini-3.8-flash-tts` (`CreateVoice` auto-skipped), `/v1beta/voices` Voice Replication, or skipping audio. Keep the `04_audio.md` body empty or `<= 80` chars.
 
 ---
@@ -46,7 +46,7 @@ Downstream stages (`Stage 2`, `Stage 3`, `Stage 4`, and any Web UI) depend on th
 
 ---
 
-## 3. Hard Model Constraints (`gemini-4` + `gemini-decision-1`)
+## 3. Hard Model Constraints (`gemini-4` + `gemini-decision-2`)
 
-1. **Models:** Use `model: auto` (routed dynamically by `gemini-decision-1` across `gemini-4-hydrogen` light, `gemini-4-neon` standard, and `gemini-4-carbon` deep — never use `gemini-1.5`/`2.x`/`3.0`/`3.5-pro`/`3.5-flash`), `gemini-nano-banana-3` for images, `gemini-3.8-flash-tts` for speech, and `gemini-omni-1.2-flash` for video via `/v1beta/interactions` (with native `system_input` mid-conversation instruction support across `hydrogen`/`neon`/`carbon`).
+1. **Models:** Use `model: auto` (routed dynamically by `gemini-decision-2` across `gemini-4-hydrogen` light, `gemini-4-neon` standard, and `gemini-4-carbon` deep — never use `gemini-1.5`/`2.x`/`3.0`/`3.5-pro`/`3.5-flash`), `gemini-nano-banana-3` for images, `gemini-3.8-flash-tts` for speech, and `gemini-omni-1.2-flash` for video via `/v1beta/interactions` (with native `system_input` mid-conversation instruction support across `hydrogen`/`neon`/`carbon`).
 2. **Thinking Levels Only:** Never add `temperature`, `topP`, or `topK`; control reasoning strictly via `thinkingConfig.thinkingLevel` (`auto`, `LOW`, `MEDIUM`, `HIGH`, or `XHIGH` on `hydrogen`/`neon` — clamped to `HIGH` on `carbon`). Standard SSE (`background: false`) caps `maxOutputTokens` at `65536`.
