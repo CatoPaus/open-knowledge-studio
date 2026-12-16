@@ -9,7 +9,7 @@
 ```mermaid
 flowchart LR
   OD["Dual-Axis Open Data<br/>bundle/references/*.md"] --> S1["Stage 1: 01_research<br/>neon / carbon + Search"]
-  S1 --> GR["Turn-2 Gap Resolver<br/>decision-1 + system_input"]
+  S1 --> GR["Turn-2 Gap Resolver<br/>decision-2 + system_input"]
   GR --> INT["Intermission Studio<br/>cli:ping-pong + cli:verify"]
   INT --> S2["Stage 2: 02_script<br/>Sealed JSON Synthesis"]
   S2 --> S3["Stage 3: 03_visuals<br/>nano-banana-3 + Visual QA"]
