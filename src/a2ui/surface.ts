@@ -985,6 +985,7 @@ export function generateA2uiSurface(
         overviewAudioVoices: rMedia.overviewAudioVoices,
         scriptBody: rOverviewBody,
         overviewDiagram: rStage2Norm.overviewDiagram || null,
+        verdict: rStage2Norm.verdict || null,
         spokenScript:
           rStage2Norm.spokenScript ||
           rStage2Norm.scriptBody ||
@@ -1458,6 +1459,9 @@ export function generateA2uiSurface(
     }
   }
 
+  const anyRunHasVerdict =
+    Boolean(!isStage1Only && stage2Norm.verdict) ||
+    bundleRuns.some((r) => !r.isStage1Only && Boolean(r.dataModel?.stage2?.verdict));
   const anyRunHasHighlights =
     stage2Norm.highlights.length > 0 ||
     bundleRuns.some((r) => (r.dataModel?.stage2?.highlights?.length || 0) > 0);
@@ -1584,7 +1588,11 @@ export function generateA2uiSurface(
   );
 
   // Overview / Search & Grounding Trace Component Tree
-  const overviewChildren = ['overview_narration_card'];
+  const overviewChildren: string[] = [];
+  if (!isStage1Only && stage2Norm.verdict) {
+    overviewChildren.push('overview_verdict_card');
+  }
+  overviewChildren.push('overview_narration_card');
   if (!isStage1Only && stage2Norm.highlights.length > 0) {
     overviewChildren.push('overview_highlights_card');
   }
@@ -1649,6 +1657,17 @@ export function generateA2uiSurface(
       diagram: { '@path': '/stage2/overviewDiagram' },
     }
   );
+
+  if (anyRunHasVerdict) {
+    components.push({
+      id: 'overview_verdict_card',
+      component: 'VerdictScorecard',
+      '@catalogId': A2UI_ICM_CATALOG_ID,
+      title:
+        workspaceLocale.ui.verdictCardTitle || '⚖️ Executive Verdict & Compliance Scorecard',
+      verdict: { '@path': '/stage2/verdict' },
+    });
+  }
 
   if (anyRunHasHighlights) {
     components.push(
@@ -2003,6 +2022,7 @@ export function generateA2uiSurface(
       overviewAudioVoices: activeMedia.overviewAudioVoices,
       scriptBody: activeOverviewBody,
       overviewDiagram: stage2Norm.overviewDiagram || null,
+      verdict: stage2Norm.verdict || null,
       spokenScript:
         stage2Norm.spokenScript ||
         stage2Norm.scriptBody ||
@@ -2290,12 +2310,18 @@ ${A2UI_STUDIO_JS}
           return { ...comp, tone: br.isStale ? 'danger' : 'success' };
         }
         if (comp.id === 'tab_overview') {
+          const brHasVerdict = Boolean(!br.isStage1Only && br.dataModel?.stage2?.verdict);
+          const sibOverviewChildren: string[] = [];
+          if (brHasVerdict) {
+            sibOverviewChildren.push('overview_verdict_card');
+          }
+          sibOverviewChildren.push('overview_narration_card');
+          if (!br.isStage1Only && brHasHighlights) {
+            sibOverviewChildren.push('overview_highlights_card');
+          }
           return {
             ...comp,
-            children:
-              !br.isStage1Only && brHasHighlights
-                ? ['overview_narration_card', 'overview_highlights_card']
-                : ['overview_narration_card'],
+            children: sibOverviewChildren,
           };
         }
         if (comp.id === 'overview_highlights_title') {

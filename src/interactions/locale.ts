@@ -184,6 +184,15 @@ export interface IcmUiLocale {
   openExternalPdfBtn?: string;
   pdfGroundedSpanPageBadge?: string;
   pdfGroundedSpanBadge?: string;
+  verdictCardTitle?: string;
+  verdictStatusPass?: string;
+  verdictStatusConditional?: string;
+  verdictStatusFail?: string;
+  verdictStatusInfo?: string;
+  verdictCountPass?: string;
+  verdictCountConditional?: string;
+  verdictCountFail?: string;
+  verdictActionPrefix?: string;
 }
 
 export type OkfLocaleUiStrings = IcmUiLocale;
@@ -460,6 +469,15 @@ export const DEFAULT_ICM_UI_LOCALE: IcmUiLocale = {
   openExternalPdfBtn: '↗ Open PDF',
   pdfGroundedSpanPageBadge: '🎯 Grounded Span · Page {page} · char [{start}..{end}]',
   pdfGroundedSpanBadge: '🎯 Grounded Span · char [{start}..{end}]',
+  verdictCardTitle: '⚖️ Executive Verdict & Compliance Scorecard',
+  verdictStatusPass: 'PASS',
+  verdictStatusConditional: 'PARTIAL / VERIFY',
+  verdictStatusFail: 'ACTION REQUIRED',
+  verdictStatusInfo: 'INFO / N/A',
+  verdictCountPass: '{count} Pass',
+  verdictCountConditional: '{count} Verify',
+  verdictCountFail: '{count} Action Required',
+  verdictActionPrefix: 'Action:',
 };
 
 export const DEFAULT_EN_UI_LOCALE: IcmUiLocale = DEFAULT_ICM_UI_LOCALE;

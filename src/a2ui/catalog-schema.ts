@@ -89,6 +89,11 @@ export const A2UI_ICM_CATALOG_SCHEMA = {
         'Renders a zero-CDN responsive A2UI card-and-SVG flowchart or hierarchy diagram from structured { nodes, edges } data or Mermaid flowchart syntax.',
       properties: ['title', 'direction', 'nodes', 'edges', 'mermaid', 'diagram'],
     },
+    VerdictScorecard: {
+      description:
+        'Renders an executive traffic-light compliance or audit verdict banner (pass | conditional | fail | info) with rule-by-rule findings, legal/standard basis tags, remediation actions, and clickable OKF v0.3 [^id] citations.',
+      properties: ['title', 'verdict', 'verdictPath'],
+    },
   },
 } as const;
 

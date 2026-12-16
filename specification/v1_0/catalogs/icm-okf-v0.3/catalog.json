@@ -3,9 +3,9 @@
   "$id": "https://a2ui.org/specification/v1_0/catalogs/icm-okf-v0.3/catalog.json",
   "protocolVersion": "1.0",
   "title": "ICM + OKF v0.3 Domain A2UI Component Catalog",
-  "description": "Tier 2 A2UI v1.0 domain catalog providing ICM + OKF v0.3 components (Badge, SpeechPlayer, OkfMarkdown, OkfKnowledgeGraph, InteractiveChecklist, ModuleCarousel, QuizRunner, CaseSimulator, FlowDiagram) and agent RPC functions (verifyOkfSources) mixed natively alongside the A2UI v1.0 Basic Catalog via @catalogId.",
+  "description": "Tier 2 A2UI v1.0 domain catalog providing ICM + OKF v0.3 components (Badge, SpeechPlayer, OkfMarkdown, OkfKnowledgeGraph, InteractiveChecklist, ModuleCarousel, QuizRunner, CaseSimulator, FlowDiagram, VerdictScorecard) and agent RPC functions (verifyOkfSources) mixed natively alongside the A2UI v1.0 Basic Catalog via @catalogId.",
   "catalogId": "https://a2ui.org/specification/v1_0/catalogs/icm-okf-v0.3/catalog.json",
-  "instructions": "Use this catalog alongside the A2UI v1.0 Basic Catalog ('https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json') by setting '@catalogId': 'https://a2ui.org/specification/v1_0/catalogs/icm-okf-v0.3/catalog.json' on Tier 2 domain components (Badge, SpeechPlayer, OkfMarkdown, OkfKnowledgeGraph, InteractiveChecklist, ModuleCarousel, QuizRunner, CaseSimulator, FlowDiagram) and 'catalogId' on verifyOkfSources function calls.",
+  "instructions": "Use this catalog alongside the A2UI v1.0 Basic Catalog ('https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json') by setting '@catalogId': 'https://a2ui.org/specification/v1_0/catalogs/icm-okf-v0.3/catalog.json' on Tier 2 domain components (Badge, SpeechPlayer, OkfMarkdown, OkfKnowledgeGraph, InteractiveChecklist, ModuleCarousel, QuizRunner, CaseSimulator, FlowDiagram, VerdictScorecard) and 'catalogId' on verifyOkfSources function calls.",
   "components": {
     "Badge": {
       "type": "object",
@@ -288,6 +288,34 @@
             { "type": "array", "items": { "type": "object" } },
             { "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DataBinding" }
           ]
+        },
+        "weight": {
+          "$ref": "#/$defs/Weight"
+        }
+      },
+      "required": ["component"]
+    },
+    "VerdictScorecard": {
+      "type": "object",
+      "description": "Renders an executive traffic-light compliance or audit verdict banner (pass | conditional | fail | info) with rule-by-rule findings, legal/standard basis tags, remediation actions, and clickable OKF v0.3 [^id] citations.",
+      "properties": {
+        "component": {
+          "const": "VerdictScorecard"
+        },
+        "title": {
+          "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicString",
+          "description": "Optional header eyebrow title rendered on the verdict scorecard."
+        },
+        "verdict": {
+          "description": "Normalized Stage 2 verdict object ({ status, headline, badgeLabel?, summary, scopeNote?, criteria[], counts }) or JSON Pointer binding (e.g. { '@path': '/stage2/verdict' }).",
+          "oneOf": [
+            { "type": "object" },
+            { "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DataBinding" }
+          ]
+        },
+        "verdictPath": {
+          "type": "string",
+          "description": "Optional RFC 6901 JSON Pointer path to the normalized Stage 2 verdict object (defaults to /stage2/verdict)."
         },
         "weight": {
           "$ref": "#/$defs/Weight"

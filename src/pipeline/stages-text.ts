@@ -1906,6 +1906,10 @@ const STAGE2_CITATION_EXEMPT_KEYS = new Set([
   'quizoptions',
   'question',
   'quizquestion',
+  'headline',
+  'badgelabel',
+  'statuslabel',
+  'requirement',
 ]);
 
 /**

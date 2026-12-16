@@ -144,6 +144,15 @@
     openExternalPdfBtn: "↗ Open PDF",
     pdfGroundedSpanPageBadge: "🎯 Grounded Span · Page {page} · char [{start}..{end}]",
     pdfGroundedSpanBadge: "🎯 Grounded Span · char [{start}..{end}]",
+    verdictCardTitle: "⚖️ Executive Verdict & Compliance Scorecard",
+    verdictStatusPass: "PASS",
+    verdictStatusConditional: "PARTIAL / VERIFY",
+    verdictStatusFail: "ACTION REQUIRED",
+    verdictStatusInfo: "INFO / N/A",
+    verdictCountPass: "{count} Pass",
+    verdictCountConditional: "{count} Verify",
+    verdictCountFail: "{count} Action Required",
+    verdictActionPrefix: "Action:",
   };
 
   var DEFAULT_CLIENT_PROSODY = {
@@ -253,6 +262,15 @@
     adjudicateOpenSuffix: "{open} åpne",
     adjudicateReplaceUrlPlaceholder: "Erstatt med URL (f.eks. https://...#sf/...xml)",
     useUrlBtn: "Bruk URL",
+    verdictCardTitle: "⚖️ Samlet vurdering og samsvarsmatrise",
+    verdictStatusPass: "OPPFYLT",
+    verdictStatusConditional: "DELVIS / SJEKK",
+    verdictStatusFail: "TILTAK KREVES",
+    verdictStatusInfo: "INFO / IKKE RELEVANT",
+    verdictCountPass: "{count} oppfylt",
+    verdictCountConditional: "{count} sjekk",
+    verdictCountFail: "{count} tiltak kreves",
+    verdictActionPrefix: "Tiltak:",
   };
 
   var NN_ADJ_UI_FALLBACK = {
@@ -265,6 +283,15 @@
     adjudicateOpenSuffix: "{open} opne",
     adjudicateReplaceUrlPlaceholder: "Erstatt med URL (t.d. https://...#sf/...xml)",
     useUrlBtn: "Bruk URL",
+    verdictCardTitle: "⚖️ Samla vurdering og samsvarsmatrise",
+    verdictStatusPass: "OPPFYLT",
+    verdictStatusConditional: "DELVIS / SJEKK",
+    verdictStatusFail: "TILTAK KREVST",
+    verdictStatusInfo: "INFO / IKKJE RELEVANT",
+    verdictCountPass: "{count} oppfylt",
+    verdictCountConditional: "{count} sjekk",
+    verdictCountFail: "{count} tiltak krevst",
+    verdictActionPrefix: "Tiltak:",
   };
 
   function tAdjClient(surface, key, vars) {
@@ -1130,12 +1157,20 @@
             );
       }
       if (surface.components["tab_overview"]) {
+        const nextVerdict = resolvePointer(surface.dataModel, "/stage2/verdict");
+        const hasVerdict =
+          !nextIsStage1Only &&
+          Boolean(nextVerdict && typeof nextVerdict === "object") &&
+          Boolean(surface.components["overview_verdict_card"]);
         const nextHighlights = resolvePointer(surface.dataModel, "/stage2/highlights");
         const hasHighlights = Array.isArray(nextHighlights) && nextHighlights.length > 0;
-        surface.components["tab_overview"].children =
-          !nextIsStage1Only && hasHighlights && surface.components["overview_highlights_card"]
-            ? ["overview_narration_card", "overview_highlights_card"]
-            : ["overview_narration_card"];
+        const nextOverviewChildren = [];
+        if (hasVerdict) nextOverviewChildren.push("overview_verdict_card");
+        nextOverviewChildren.push("overview_narration_card");
+        if (!nextIsStage1Only && hasHighlights && surface.components["overview_highlights_card"]) {
+          nextOverviewChildren.push("overview_highlights_card");
+        }
+        surface.components["tab_overview"].children = nextOverviewChildren;
       }
       if (surface.components["overview_highlights_title"]) {
         surface.components["overview_highlights_title"].text = tClient(
@@ -3295,6 +3330,7 @@
     window.__ICM_TEST_HOOKS__.parseMermaidFlowchart = parseMermaidFlowchart;
     window.__ICM_TEST_HOOKS__.parseAsciiBoxDiagram = parseAsciiBoxDiagram;
     window.__ICM_TEST_HOOKS__.renderFlowDiagramHtml = renderFlowDiagramHtml;
+    window.__ICM_TEST_HOOKS__.renderVerdictScorecardHtml = renderVerdictScorecardHtml;
     window.__ICM_TEST_HOOKS__.attachDeepResearchCitations = attachDeepResearchCitations;
     window.__ICM_TEST_HOOKS__.buildDeepResearchFaviconSpec = buildDeepResearchFaviconSpec;
     window.__ICM_TEST_HOOKS__.computeCitationChipAvatar = buildDeepResearchFaviconSpec;
@@ -6026,6 +6062,195 @@
     };
   }
 
+  function normalizeClientVerdictTone(rawStatus) {
+    const s = String(rawStatus || "")
+      .trim()
+      .toLowerCase()
+      .replace(/^[^a-z0-9]+/i, "")
+      .replace(/[\s_]+/g, "-");
+    if (!s) return "conditional";
+    if (/(?:non-?compliant|not-?compliant|uncompliant|fail|breach|violation|defect|action-required|prohibited|blocked|critical|red|error)/.test(s)) {
+      return "fail";
+    }
+    if (/(?:conditional|partial|mostly|substantial|warn|verify|watch|review|pending|grey|gray|amber|yellow|caveat|attention|minor-gap|gap)/.test(s)) {
+      return "conditional";
+    }
+    if (/(?:^info$|^n\/?a$|not-applicable|deferred|neutral|out-of-scope)/.test(s)) {
+      return "info";
+    }
+    if (/(?:pass|compliant|approved|ok|green|met|satisfied|exempt|clear|valid)/.test(s)) {
+      return "pass";
+    }
+    return "conditional";
+  }
+
+  function getClientVerdictDot(tone) {
+    if (tone === "pass") return "🟢";
+    if (tone === "fail") return "🔴";
+    if (tone === "info") return "🔵";
+    return "🟡";
+  }
+
+  function getClientVerdictStatusText(surface, tone, customLabel) {
+    if (customLabel && String(customLabel).trim()) {
+      return String(customLabel).trim();
+    }
+    if (tone === "pass") return tAdjClient(surface, "verdictStatusPass");
+    if (tone === "fail") return tAdjClient(surface, "verdictStatusFail");
+    if (tone === "info") return tAdjClient(surface, "verdictStatusInfo");
+    return tAdjClient(surface, "verdictStatusConditional");
+  }
+
+  function renderVerdictScorecardHtml(verdictObj, cardTitle, surface, sources, rejectedSourceIds, stage2UrlMode) {
+    if (!verdictObj || typeof verdictObj !== "object" || Array.isArray(verdictObj)) return "";
+    const criteria = Array.isArray(verdictObj.criteria) ? verdictObj.criteria : [];
+    const headline = String(verdictObj.headline || "").trim();
+    const summary = String(verdictObj.summary || "").trim();
+    const scopeNote = String(verdictObj.scopeNote || "").trim();
+    if (!headline && !summary && criteria.length === 0) return "";
+
+    const overallTone = normalizeClientVerdictTone(verdictObj.status);
+    const overallDot = getClientVerdictDot(overallTone);
+    const overallBadgeText = getClientVerdictStatusText(surface, overallTone, verdictObj.badgeLabel);
+    const eyebrow = String(cardTitle || tAdjClient(surface, "verdictCardTitle") || "").trim();
+    const actionPrefix = tAdjClient(surface, "verdictActionPrefix") || "Action:";
+
+    function fmtText(str) {
+      return renderInlineMarkdown(
+        String(str || ""),
+        sources || [],
+        rejectedSourceIds || [],
+        Boolean(stage2UrlMode)
+      );
+    }
+
+    let passCount = 0;
+    let condCount = 0;
+    let failCount = 0;
+    let infoCount = 0;
+    criteria.forEach(function (c) {
+      if (!c || typeof c !== "object") return;
+      const t = normalizeClientVerdictTone(c.status);
+      if (t === "pass") passCount++;
+      else if (t === "fail") failCount++;
+      else if (t === "info") infoCount++;
+      else condCount++;
+    });
+
+    let countChipsHtml = "";
+    if (criteria.length > 0) {
+      const chips = [];
+      if (passCount > 0) {
+        chips.push(
+          '<span class="a2ui-verdict-count-chip">🟢 ' +
+            escapeHtml(tAdjClient(surface, "verdictCountPass", { count: passCount })) +
+            "</span>"
+        );
+      }
+      if (condCount > 0) {
+        chips.push(
+          '<span class="a2ui-verdict-count-chip">🟡 ' +
+            escapeHtml(tAdjClient(surface, "verdictCountConditional", { count: condCount })) +
+            "</span>"
+        );
+      }
+      if (failCount > 0) {
+        chips.push(
+          '<span class="a2ui-verdict-count-chip">🔴 ' +
+            escapeHtml(tAdjClient(surface, "verdictCountFail", { count: failCount })) +
+            "</span>"
+        );
+      }
+      if (chips.length > 0) {
+        countChipsHtml = '<div class="a2ui-verdict-counts">' + chips.join("") + "</div>";
+      }
+    }
+
+    let html =
+      '<section class="a2ui-verdict-card" data-a2ui-component="VerdictScorecard" data-verdict-status="' +
+      escapeHtml(overallTone) +
+      '" aria-label="' +
+      escapeHtml(eyebrow || "Executive Verdict") +
+      '">';
+    html += '<div class="a2ui-verdict-banner tone-' + escapeHtml(overallTone) + '">';
+    html += '<div class="a2ui-verdict-toprow">';
+    html += '<div class="a2ui-verdict-title-group">';
+    html +=
+      '<span class="a2ui-verdict-pill tone-' +
+      escapeHtml(overallTone) +
+      '">' +
+      overallDot +
+      " " +
+      escapeHtml(overallBadgeText) +
+      "</span>";
+    if (eyebrow) {
+      html += '<span class="a2ui-verdict-eyebrow">' + escapeHtml(eyebrow) + "</span>";
+    }
+    html += "</div>";
+    html += countChipsHtml;
+    html += "</div>";
+
+    if (headline) {
+      html += '<h2 class="a2ui-verdict-headline">' + escapeHtml(headline) + "</h2>";
+    }
+    if (summary) {
+      html += '<p class="a2ui-verdict-summary">' + fmtText(summary) + "</p>";
+    }
+    if (scopeNote) {
+      html += '<div class="a2ui-verdict-scope-note">' + fmtText(scopeNote) + "</div>";
+    }
+    html += "</div>";
+
+    if (criteria.length > 0) {
+      html += '<div class="a2ui-verdict-rows">';
+      criteria.forEach(function (c) {
+        if (!c || typeof c !== "object") return;
+        const cTone = normalizeClientVerdictTone(c.status);
+        const cDot = getClientVerdictDot(cTone);
+        const cBadge = getClientVerdictStatusText(surface, cTone, c.statusLabel);
+        const reqTitle = String(c.requirement || "").trim();
+        const basis = String(c.legalBasis || "").trim();
+        const finding = String(c.finding || "").trim();
+        const action = String(c.action || "").trim();
+        html += '<div class="a2ui-verdict-row tone-' + escapeHtml(cTone) + '">';
+        html += '<div class="a2ui-verdict-req-col">';
+        html +=
+          '<span class="a2ui-verdict-pill tone-' +
+          escapeHtml(cTone) +
+          '">' +
+          cDot +
+          " " +
+          escapeHtml(cBadge) +
+          "</span>";
+        if (reqTitle) {
+          html += '<div class="a2ui-verdict-req-title">' + escapeHtml(reqTitle) + "</div>";
+        }
+        if (basis) {
+          html += '<span class="a2ui-verdict-basis">' + escapeHtml(basis) + "</span>";
+        }
+        html += "</div>";
+        html += '<div class="a2ui-verdict-detail-col">';
+        if (finding) {
+          html += '<div class="a2ui-verdict-finding">' + fmtText(finding) + "</div>";
+        }
+        if (action) {
+          html +=
+            '<div class="a2ui-verdict-action"><span class="a2ui-verdict-action-prefix">' +
+            escapeHtml(actionPrefix) +
+            "</span> " +
+            fmtText(action) +
+            "</div>";
+        }
+        html += "</div>";
+        html += "</div>";
+      });
+      html += "</div>";
+    }
+
+    html += "</section>";
+    return html;
+  }
+
   function renderFlowDiagramHtml(rawSpec, sources, rejectedSourceIds, stage2UrlMode, rawSource) {
     if (!rawSpec) return "";
     let spec = rawSpec;
@@ -7582,6 +7807,39 @@
       }
       holder.innerHTML = rendered;
       attachDeepResearchCitations(holder, surface, "flow_" + comp.id, diagSources, diagRej);
+      wireStage2CitationLinks(holder, surface);
+      return holder.firstElementChild || holder;
+    }
+
+    if (type === "VerdictScorecard") {
+      const verdictObj =
+        comp.verdict !== undefined
+          ? resolveDynamic(comp.verdict, surface, scopeData, itemIndex)
+          : resolvePointer(surface.dataModel, comp.verdictPath || "/stage2/verdict");
+      const rawTitle =
+        comp.title !== undefined
+          ? resolveDynamic(comp.title, surface, scopeData, itemIndex)
+          : tAdjClient(surface, "verdictCardTitle");
+      const vSources = getSurfaceOkfSources(surface);
+      const vRej = getSurfaceRejectedSources(surface);
+      const rendered =
+        verdictObj && typeof verdictObj === "object"
+          ? renderVerdictScorecardHtml(
+              verdictObj,
+              rawTitle ? String(rawTitle) : "",
+              surface,
+              vSources,
+              vRej,
+              vSources.length > 0
+            )
+          : "";
+      const holder = document.createElement("div");
+      if (!rendered) {
+        holder.style.display = "none";
+        return holder;
+      }
+      holder.innerHTML = rendered;
+      attachDeepResearchCitations(holder, surface, "verdict_" + comp.id, vSources, vRej);
       wireStage2CitationLinks(holder, surface);
       return holder.firstElementChild || holder;
     }

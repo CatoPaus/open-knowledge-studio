@@ -56,9 +56,25 @@ output:
 ---
 ```
 
-### Course vs. Analytical / Decision Mode
-- **Courses & Training:** Include `overviewDiagram`, `overviewVisualPrompt`, `trainingModules[]` (or `modules[]` / `lessons[]`, including `visualPrompt` and `diagram`), `learningObjectives`, `checklistGroups[]`, `quiz[]`, and `scenarios[]` (or `cases[]`).
+### Course vs. Analytical / Decision Mode vs. Audit Verdict Scorecard
+- **Courses & Training:** Include `overviewDiagram`, `overviewVisualPrompt`, `trainingModules[]` (or `modules[]` / `lessons[]`, including `visualPrompt` and `diagram`), `learningObjectives`, `checklistGroups[]`, `quiz[]`, and `scenarios[]` (or `cases[]`). Omit `verdict` on general educational courses so the Overview tab opens directly on the Hero card.
 - **Analytical / Investment / Legal / Architecture Memos:** **Omit `quiz[]`** (and per-module `quiz*` keys) so `generateA2uiSurface()` omits the Quiz tab and switches automatically into analytical UI mode (`overviewDiagram`, `overviewVisualPrompt`, `pillars[]` with `visualPrompt` and `diagram`, `thesisPoints` / `keyTakeaways`, `stressTests[]` / `scenarios[]`).
+- **Compliance Audits, Regulatory Assessments & Safety Inspections (`VerdictScorecard` — `verdict?`):** Whenever the user asks to **audit, test, inspect, or check whether a specific organization, website, product, facility, or system complies with regulations or standards** (either standalone or as an audit sub-module alongside a course!), add optional `verdict?` to `02_script.md` `output.schema` so `generateA2uiSurface()` mounts a traffic-light **`VerdictScorecard`** (`🟢 PASS` / `🟡 PARTIAL / VERIFY` / `🔴 ACTION REQUIRED`) right at the top of the Overview tab (while remaining `null`/hidden on general course runs in the same workspace):
+  ```yaml
+    verdict?:
+      status: string
+      headline: string
+      badgeLabel?: string
+      summary: string
+      scopeNote?: string
+      criteria[]:
+        requirement: string
+        legalBasis?: string
+        status: string
+        finding: string
+        action?: string
+  ```
+  - Set `verdict.status` and `criteria[*].status` to `"pass"`, `"conditional"`, `"fail"`, or `"info"`, cite verified Stage 1 `[^<source-id>]` keys inline inside `verdict.summary`, `verdict.scopeNote`, `criteria[*].finding`, and `criteria[*].action` (never in `headline`, `badgeLabel`, or `requirement`), and leave `verdict` omitted or empty on non-audit overview courses.
 - **Interactive A2UI `FlowDiagram` Cards (`overviewDiagram` & `modules[*].diagram` / `pillars[*].diagram`):** Include `overviewDiagram?: string` and per-module/pillar `diagram?: string` in `output.schema` and instruct `02_script.md` to emit clean `flowchart TD` or `flowchart LR` Mermaid architecture/process/governance graphs (always double-quoting node labels containing parentheses, slashes, colons, or punctuation, e.g. `A["Owner (Role)"] --> B["Unit (6 Groups)"]`, with zero HTML tags or `[^id]` footnotes inside diagram strings) so `normalizeStage2ForA2ui()` renders responsive `FlowDiagram` components on the Overview and Module/Pillar tabs.
 
 ### 1:1 Read-Along Prose (Default) vs. Separate `spoken*` Fields

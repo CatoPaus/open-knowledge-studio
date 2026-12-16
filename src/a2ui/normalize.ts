@@ -1539,6 +1539,67 @@ export interface NormalizedA2uiCaseItem {
   recommendedAction: string;
 }
 
+export type NormalizedA2uiVerdictStatus = 'pass' | 'conditional' | 'fail' | 'info';
+
+export interface NormalizedA2uiVerdictCriterion {
+  id: string;
+  requirement: string;
+  legalBasis?: string;
+  status: NormalizedA2uiVerdictStatus;
+  statusLabel?: string;
+  finding: string;
+  action?: string;
+}
+
+export interface NormalizedA2uiVerdict {
+  status: NormalizedA2uiVerdictStatus;
+  headline: string;
+  badgeLabel?: string;
+  summary: string;
+  scopeNote?: string;
+  criteria: NormalizedA2uiVerdictCriterion[];
+  counts: {
+    pass: number;
+    conditional: number;
+    fail: number;
+    info: number;
+    total: number;
+  };
+}
+
+export function normalizeVerdictStatus(
+  raw: unknown,
+  fallback: NormalizedA2uiVerdictStatus = 'conditional'
+): NormalizedA2uiVerdictStatus {
+  const cleaned = String(raw ?? '')
+    .trim()
+    .toLowerCase()
+    .replace(/^[^\p{L}\p{N}]+/u, '')
+    .replace(/[\s_]+/g, '-');
+  if (!cleaned) return fallback;
+  if (
+    /(?:non-?compliant|not-?compliant|uncompliant|fail|breach|violation|defect|action-required|prohibited|blocked|critical|red|error)/.test(
+      cleaned
+    )
+  ) {
+    return 'fail';
+  }
+  if (
+    /(?:conditional|partial|mostly|substantial|warn|verify|watch|review|pending|grey|gray|amber|yellow|caveat|attention|minor-gap|gap)/.test(
+      cleaned
+    )
+  ) {
+    return 'conditional';
+  }
+  if (/(?:^info$|^n\/?a$|not-applicable|deferred|neutral|out-of-scope)/.test(cleaned)) {
+    return 'info';
+  }
+  if (/(?:pass|compliant|approved|ok|green|met|satisfied|exempt|clear|valid)/.test(cleaned)) {
+    return 'pass';
+  }
+  return fallback;
+}
+
 /**
  * Splits a single monolithic wall of prose (`> 420` characters with no `\n\n` paragraph breaks)
  * into readable 2–3 sentence paragraphs while preserving existing multi-paragraph text intact.
@@ -1611,6 +1672,7 @@ export function normalizeStage2ForA2ui(
   overviewDialogueTurns?: NormalizedA2uiDialogueTurn[];
   overviewVisualPrompt?: string;
   overviewDiagram?: NormalizedA2uiFlowDiagram;
+  verdict?: NormalizedA2uiVerdict;
   highlights: string[];
   modules: NormalizedA2uiModule[];
   quiz: NormalizedA2uiQuizQuestion[];
@@ -2249,6 +2311,133 @@ export function normalizeStage2ForA2ui(
       scriptDraft.flowDiagram ??
       scriptDraft.architectureDiagram
   );
+
+  // Optional Executive Verdict & Compliance Scorecard (`verdict` / `complianceVerdict` / `auditVerdict` / `executiveVerdict`)
+  let verdict: NormalizedA2uiVerdict | undefined;
+  const rawVerdictCandidate =
+    scriptDraft.verdict ??
+    scriptDraft.complianceVerdict ??
+    scriptDraft.auditVerdict ??
+    scriptDraft.executiveVerdict;
+  if (
+    rawVerdictCandidate &&
+    typeof rawVerdictCandidate === 'object' &&
+    !Array.isArray(rawVerdictCandidate)
+  ) {
+    const rv = rawVerdictCandidate as Record<string, any>;
+    const rawCriteriaList = Array.isArray(rv.criteria)
+      ? rv.criteria
+      : Array.isArray(rv.rules)
+        ? rv.rules
+        : Array.isArray(rv.checks)
+          ? rv.checks
+          : Array.isArray(rv.findings)
+            ? rv.findings
+            : Array.isArray(rv.scorecard)
+              ? rv.scorecard
+              : Array.isArray(rv.items)
+                ? rv.items
+                : [];
+    const criteria: NormalizedA2uiVerdictCriterion[] = [];
+    const counts = { pass: 0, conditional: 0, fail: 0, info: 0, total: 0 };
+    rawCriteriaList.forEach((c: any, cIdx: number) => {
+      if (!c || typeof c !== 'object') return;
+      const requirement = cleanHeadingTitle(
+        String(
+          c.requirement ||
+            c.rule ||
+            c.criterion ||
+            c.check ||
+            c.area ||
+            c.dimension ||
+            c.title ||
+            ''
+        )
+      );
+      const finding = String(
+        c.finding ||
+          c.assessment ||
+          c.evidence ||
+          c.observation ||
+          c.summary ||
+          c.details ||
+          c.rationale ||
+          ''
+      ).trim();
+      const action = String(
+        c.action ||
+          c.remediation ||
+          c.recommendedAction ||
+          c.recommendation ||
+          c.nextStep ||
+          c.fix ||
+          ''
+      ).trim();
+      if (!requirement && !finding) return;
+      const cStatus = normalizeVerdictStatus(
+        c.status ?? c.verdict ?? c.rating ?? c.result,
+        'info'
+      );
+      counts[cStatus]++;
+      counts.total++;
+      const legalBasis = String(
+        c.legalBasis ||
+          c.regulatoryBasis ||
+          c.article ||
+          c.standard ||
+          c.reference ||
+          c.clause ||
+          c.statute ||
+          ''
+      ).trim();
+      const rawStatusLabel = cleanHeadingTitle(String(c.statusLabel || c.badge || '').trim());
+      criteria.push({
+        id: `verdict_crit_${cIdx + 1}`,
+        requirement: requirement || `Criterion ${cIdx + 1}`,
+        ...(legalBasis ? { legalBasis } : {}),
+        status: cStatus,
+        ...(rawStatusLabel && rawStatusLabel.length <= 36 ? { statusLabel: rawStatusLabel } : {}),
+        finding,
+        ...(action ? { action } : {}),
+      });
+    });
+
+    const headline = cleanHeadingTitle(
+      String(rv.headline || rv.verdict || rv.label || rv.title || '')
+    );
+    const badgeLabel = cleanHeadingTitle(String(rv.badgeLabel || rv.badge || ''));
+    const summary = String(
+      rv.summary || rv.rationale || rv.explanation || rv.overview || ''
+    ).trim();
+    const scopeNote = String(
+      rv.scopeNote || rv.jurisdictionNote || rv.timingNote || rv.caveat || rv.note || ''
+    ).trim();
+
+    if (headline || summary || criteria.length > 0) {
+      const derivedFallback: NormalizedA2uiVerdictStatus =
+        counts.fail > 0 && counts.pass === 0 && counts.conditional === 0
+          ? 'fail'
+          : counts.fail > 0 || counts.conditional > 0
+            ? 'conditional'
+            : counts.pass > 0
+              ? 'pass'
+              : 'info';
+      const overallStatus =
+        rv.status !== undefined && rv.status !== null && String(rv.status).trim() !== ''
+          ? normalizeVerdictStatus(rv.status, derivedFallback)
+          : derivedFallback;
+      verdict = {
+        status: overallStatus,
+        headline: headline || badgeLabel,
+        ...(badgeLabel && badgeLabel.length <= 48 ? { badgeLabel } : {}),
+        summary,
+        ...(scopeNote ? { scopeNote } : {}),
+        criteria,
+        counts,
+      };
+    }
+  }
+
   const rawOverviewTurns = Array.isArray(scriptDraft.overviewDialogueTurns)
     ? scriptDraft.overviewDialogueTurns
     : Array.isArray(scriptDraft.dialogueTurns)
@@ -2280,6 +2469,7 @@ export function normalizeStage2ForA2ui(
     ...(overviewDialogueTurns.length > 0 ? { overviewDialogueTurns } : {}),
     ...(overviewVisualPrompt ? { overviewVisualPrompt } : {}),
     ...(overviewDiagram ? { overviewDiagram } : {}),
+    ...(verdict ? { verdict } : {}),
     highlights,
     modules,
     quiz,
