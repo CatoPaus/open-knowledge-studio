@@ -4341,15 +4341,17 @@
     }
     const openMap = (surface && surface.uiState && surface.uiState.openCiteDrawers) || null;
 
+    const drCiteBlockSelector =
+      "p, li, .a2ui-flow-node-card, .a2ui-flow-diagram-heading, .a2ui-verdict-scope-note, .a2ui-verdict-finding, .a2ui-verdict-action";
     const candidateBlocks = [];
     const blockNodes = Array.prototype.slice.call(
-      containerEl.querySelectorAll("p, li, .a2ui-flow-node-card")
+      containerEl.querySelectorAll(drCiteBlockSelector)
     );
     blockNodes.forEach(function (blk) {
       const anchors = Array.prototype.slice
         .call(blk.querySelectorAll("sup.fn-ref a[data-fn]"))
         .filter(function (a) {
-          return a.closest("p, li, .a2ui-flow-node-card") === blk;
+          return a.closest(drCiteBlockSelector) === blk;
         });
       if (anchors.length > 0) {
         candidateBlocks.push({ blockEl: blk, anchors: anchors });
@@ -4359,7 +4361,7 @@
     const rootLooseAnchors = Array.prototype.slice
       .call(containerEl.querySelectorAll("sup.fn-ref a[data-fn]"))
       .filter(function (a) {
-        const nearest = a.closest("p, li, .a2ui-flow-node-card");
+        const nearest = a.closest(drCiteBlockSelector);
         return !nearest || !containerEl.contains(nearest);
       });
     if (rootLooseAnchors.length > 0) {
@@ -6197,7 +6199,7 @@
       html += '<p class="a2ui-verdict-summary">' + fmtText(summary) + "</p>";
     }
     if (scopeNote) {
-      html += '<div class="a2ui-verdict-scope-note">' + fmtText(scopeNote) + "</div>";
+      html += '<p class="a2ui-verdict-scope-note">' + fmtText(scopeNote) + "</p>";
     }
     html += "</div>";
 
@@ -6231,15 +6233,15 @@
         html += "</div>";
         html += '<div class="a2ui-verdict-detail-col">';
         if (finding) {
-          html += '<div class="a2ui-verdict-finding">' + fmtText(finding) + "</div>";
+          html += '<p class="a2ui-verdict-finding">' + fmtText(finding) + "</p>";
         }
         if (action) {
           html +=
-            '<div class="a2ui-verdict-action"><span class="a2ui-verdict-action-prefix">' +
+            '<p class="a2ui-verdict-action"><span class="a2ui-verdict-action-prefix">' +
             escapeHtml(actionPrefix) +
             "</span> " +
             fmtText(action) +
-            "</div>";
+            "</p>";
         }
         html += "</div>";
         html += "</div>";
@@ -7806,9 +7808,10 @@
         return holder;
       }
       holder.innerHTML = rendered;
-      attachDeepResearchCitations(holder, surface, "flow_" + comp.id, diagSources, diagRej);
-      wireStage2CitationLinks(holder, surface);
-      return holder.firstElementChild || holder;
+      const diagRoot = holder.firstElementChild || holder;
+      attachDeepResearchCitations(diagRoot, surface, "flow_" + comp.id, diagSources, diagRej);
+      wireStage2CitationLinks(diagRoot, surface);
+      return diagRoot;
     }
 
     if (type === "VerdictScorecard") {
@@ -7839,9 +7842,17 @@
         return holder;
       }
       holder.innerHTML = rendered;
-      attachDeepResearchCitations(holder, surface, "verdict_" + comp.id, vSources, vRej);
-      wireStage2CitationLinks(holder, surface);
-      return holder.firstElementChild || holder;
+      const verdictRoot = holder.firstElementChild || holder;
+      const activeRunScope = String(resolvePointer(surface.dataModel, "/meta/runId") || "");
+      attachDeepResearchCitations(
+        verdictRoot,
+        surface,
+        "verdict_" + (activeRunScope ? activeRunScope + "_" : "") + comp.id,
+        vSources,
+        vRej
+      );
+      wireStage2CitationLinks(verdictRoot, surface);
+      return verdictRoot;
     }
 
     if (type === "OkfMarkdown") {

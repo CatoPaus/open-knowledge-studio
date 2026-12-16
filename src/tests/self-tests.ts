@@ -18093,8 +18093,12 @@ export async function runIcmSelfTests(): Promise<{ passed: number }> {
                       Array.isArray(sibOverviewComp?.children) &&
                       !sibOverviewComp.children.includes('overview_verdict_card') &&
                       A2UI_STUDIO_CSS.includes('.a2ui-verdict-card') &&
-                      A2UI_STUDIO_JS.includes('renderVerdictScorecardHtml'),
-                    `P9.ax multi-run A2UI compilation mounts VerdictScorecard first on audit tab_overview while keeping sibling course tab_overview verdict-free (multiVal=${JSON.stringify(multiVal.errors)}, sibVal=${JSON.stringify(sibVal.errors)})`
+                      A2UI_STUDIO_JS.includes('renderVerdictScorecardHtml') &&
+                      A2UI_STUDIO_JS.includes('<p class="a2ui-verdict-scope-note">') &&
+                      A2UI_STUDIO_JS.includes('<p class="a2ui-verdict-finding">') &&
+                      A2UI_STUDIO_JS.includes('<p class="a2ui-verdict-action">') &&
+                      A2UI_STUDIO_JS.includes('attachDeepResearchCitations(\n        verdictRoot,'),
+                    `P9.ax multi-run A2UI compilation mounts VerdictScorecard first on audit tab_overview while keeping sibling course tab_overview verdict-free and wiring per-paragraph Deep Research citation flip-downs across summary, scopeNote, finding, and action (multiVal=${JSON.stringify(multiVal.errors)}, sibVal=${JSON.stringify(sibVal.errors)})`
                   );
                 }
               }
