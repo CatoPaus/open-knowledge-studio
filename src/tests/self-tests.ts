@@ -9369,7 +9369,7 @@ export async function runIcmSelfTests(): Promise<{ passed: number }> {
     }
   }
 
-  // P6: Interactive Intermission Adjudication (OKF x-adjudications, Auto-Extraction, Studio Controls, CLI --verify & Stage 2 Preamble)
+  // P6: Interactive Intermission Adjudication (OKF x-okstudio-adjudications, Auto-Extraction, Studio Controls, CLI --verify & Stage 2 Preamble)
   {
     // 6.0: UI Locale keys & {resolved}/{deferred} placeholder guard
     const invalidCounterPack = mergeIcmLocalePack({
@@ -9392,7 +9392,7 @@ export async function runIcmSelfTests(): Promise<{ passed: number }> {
       'P6.0 locale.ts exposes all 6 adjudicate* keys and guards {resolved}/{deferred} placeholders'
     );
 
-    // 6.1: parseOkfDocument / serializeOkfDocument lossless round-trip of x-adjudications
+    // 6.1: parseOkfDocument / serializeOkfDocument lossless round-trip of x-okstudio-adjudications
     const roundTripItems: OkfAdjudicationItem[] = [
       {
         id: 'item-1-archive-mismatch',
@@ -9447,7 +9447,7 @@ export async function runIcmSelfTests(): Promise<{ passed: number }> {
         '---',
         'type: Research Concept',
         'title: "Adjudication Round-Trip Concept"',
-        'description: "Verifies lossless YAML serialization of x-adjudications."',
+        'description: "Verifies lossless YAML serialization of x-okstudio-adjudications."',
         'status: stable',
         'generated:',
         '  by: agent:gemini-4-carbon',
@@ -9485,7 +9485,7 @@ export async function runIcmSelfTests(): Promise<{ passed: number }> {
         rtAdj[2]?.kind === 'open-gap' &&
         rtAdj[2]?.status === 'check-later' &&
         rtAdj[2]?.decided_by === 'human:reviewer',
-      `P6.1 parseOkfDocument/serializeOkfDocument round-trips x-adjudications losslessly (got ${JSON.stringify(rtAdj)})`
+      `P6.1 parseOkfDocument/serializeOkfDocument round-trips x-okstudio-adjudications losslessly (got ${JSON.stringify(rtAdj)})`
     );
 
     // 6.2: extractIntermissionAdjudications auto-detecting source-switch, 2-way & 3-way select-value, and open-gap
@@ -9845,7 +9845,7 @@ export async function runIcmSelfTests(): Promise<{ passed: number }> {
           strictAdjBundleReport.errors === 0 &&
           strictAdjBundleReport.warnings === 0 &&
           strictAdjBundleReport.info === 0,
-        `P6.4a verifyOkfConcept persists x-adjudications, auto-executes source-switch replacement, and passes strict validateOkfBundle with 0 findings (findings=${JSON.stringify(strictAdjBundleReport.findings)})`
+        `P6.4a verifyOkfConcept persists x-okstudio-adjudications, auto-executes source-switch replacement, and passes strict validateOkfBundle with 0 findings (findings=${JSON.stringify(strictAdjBundleReport.findings)})`
       );
 
       // Stage 2 --dry-run preamble injection check
@@ -10276,7 +10276,7 @@ export async function runIcmSelfTests(): Promise<{ passed: number }> {
         '# Baseline',
       ].join('\n')
     );
-    preambleDoc.frontmatter['x-adjudications'] = [
+    preambleDoc.frontmatter['x-okstudio-adjudications'] = [
       {
         id: 'item-1-source-switch',
         number: 1,
@@ -12934,7 +12934,7 @@ export async function runIcmSelfTests(): Promise<{ passed: number }> {
         (s) => s.resource === 'https://registry.example.gov/protected-statute'
       );
 
-      // Verify strict OKF v0.3 bundle validation passes cleanly when `x-http-status: 404` is present
+      // Verify strict OKF v0.3 bundle validation passes cleanly when `x-okstudio-http-status: 404` is present
       const deadBundleDir = path.join(tmpP9mDir, 'dead-bundle');
       fs.mkdirSync(path.join(deadBundleDir, 'research'), { recursive: true });
       fs.writeFileSync(
@@ -13193,19 +13193,19 @@ export async function runIcmSelfTests(): Promise<{ passed: number }> {
       '  - id: parcel-wfs',
       '    title: "Official Parcel WFS Feed"',
       '    resource: "https://wfs.example.org/buildings"',
-      '    x-http-status: 200',
+      '    x-okstudio-http-status: 200',
       '  - id: status-codelist',
       '    title: "Building Status Code Dictionary"',
       '    resource: "https://register.example.org/status-codes"',
-      '    x-http-status: 200',
+      '    x-okstudio-http-status: 200',
       '  - id: zoning-guide',
       '    title: "National Zoning Filing Guide"',
       '    resource: "https://agency.example.org/zoning-guide"',
-      '    x-http-status: 200',
+      '    x-okstudio-http-status: 200',
       '  - id: dead-old-pdf',
       '    title: "Retired 2018 Guideline PDF"',
       '    resource: "https://agency.example.org/old-2018.pdf"',
-      '    x-http-status: 404',
+      '    x-okstudio-http-status: 404',
       '---',
       '# Multi-Subsection Intermission Test',
       '',
@@ -13388,15 +13388,15 @@ export async function runIcmSelfTests(): Promise<{ passed: number }> {
           '  - id: muni-service-page',
           '    title: "Municipal Facility Page"',
           '    resource: "https://muni.example.org/facility"',
-          '    x-http-status: 200',
+          '    x-okstudio-http-status: 200',
           '  - id: muni-contact-dir',
           '    title: "Municipal Contact Directory"',
           '    resource: "https://muni.example.org/contact"',
-          '    x-http-status: 200',
+          '    x-okstudio-http-status: 200',
           '  - id: national-stats-api',
           '    title: "National Facility Ratios Feed"',
           '    resource: "https://stats.example.org/ratios"',
-          '    x-http-status: 200',
+          '    x-okstudio-http-status: 200',
           '---',
           '# Section 6 Split-Range & Placeholder Gap Test',
           '',
@@ -13473,15 +13473,15 @@ export async function runIcmSelfTests(): Promise<{ passed: number }> {
         '  - id: muni-main',
         '    title: "Askøy kommune — Enhetsside"',
         '    resource: "https://www.askoy.kommune.no/enhet"',
-        '    x-http-status: 200',
+        '    x-okstudio-http-status: 200',
         '  - id: muni-contact',
         '    title: "Askøy kommune — Kontaktkort"',
         '    resource: "https://www.askoy.kommune.no/kontakt"',
-        '    x-http-status: 200',
+        '    x-okstudio-http-status: 200',
         '  - id: fire-reg',
         '    title: "Forskrift om brannforebygging"',
         '    resource: "https://lovdata.no/dokument/SF/forskrift/2015-12-17-1710"',
-        '    x-http-status: 200',
+        '    x-okstudio-http-status: 200',
         '---',
         '# Section 7 Compound Open-Gap Table Extraction Test',
         '',
@@ -13635,11 +13635,11 @@ export async function runIcmSelfTests(): Promise<{ passed: number }> {
         '  - id: askoy-ask-barnehage',
         '    title: "Ask barnehage – Askøy kommune"',
         '    resource: "https://www.askoy.kommune.no/tjenester/barnehagen/ask-barnehage"',
-        '    x-http-status: 200',
+        '    x-okstudio-http-status: 200',
         '  - id: askoy-ask-barnehage-kontakt',
         '    title: "Ask barnehage kontakt – Askøy kommune"',
         '    resource: "https://www.askoy.kommune.no/kontakt/ask-barnehage"',
-        '    x-http-status: 200',
+        '    x-okstudio-http-status: 200',
         '---',
         '# Cold Run 15 Section 7 Test',
         '',
@@ -14024,15 +14024,15 @@ export async function runIcmSelfTests(): Promise<{ passed: number }> {
         '  - id: main-page',
         '    title: "Main Facility Page"',
         '    resource: "https://municipality.example.org/facility"',
-        '    x-http-status: 200',
+        '    x-okstudio-http-status: 200',
         '  - id: contact-page',
         '    title: "Facility Contact Page"',
         '    resource: "https://municipality.example.org/facility-contact"',
-        '    x-http-status: 200',
+        '    x-okstudio-http-status: 200',
         '  - id: playground-reg',
         '    title: "Playground Safety Regulation"',
         '    resource: "https://statutes.example.org/playground"',
-        '    x-http-status: 200',
+        '    x-okstudio-http-status: 200',
         '---',
         '# Operating Hours and Contact Conflict Test',
         '',
@@ -16347,10 +16347,10 @@ export async function runIcmSelfTests(): Promise<{ passed: number }> {
                 'sources:',
                 '  - id: s1',
                 '    resource: urn:oks:source:ccs-doc',
-                '    x-quote: "designkapasitet på 1,5 MtCO₂ per år"',
+                '    x-okstudio-quote: "designkapasitet på 1,5 MtCO₂ per år"',
                 '  - id: s2',
                 '    resource: urn:oks:source:ccs-doc',
-                '    x-quote: "totally fabricated quote absent from document"',
+                '    x-okstudio-quote: "totally fabricated quote absent from document"',
                 '---',
                 'Body claim.[^s1] Second claim.[^s2]',
                 '',
@@ -17346,7 +17346,7 @@ export async function runIcmSelfTests(): Promise<{ passed: number }> {
                 `P9.aq auto-skips abstract legal/software slots (${absRes.skippedAbstractSlots.length}), deduplicates shared landmark slots (${JSON.stringify(loadedPhysRefs.assets[0]?.slots)}), and renders clickable 📷 Visual reference <figcaption> pill`
               );
 
-              // Phase P9.ar: URL path matrix suffix stripping, prose --resolve source-switch guard + x-adjudications footnote rewrite, Layer 2 visual-fact ToC/truncation hygiene, 2-word base-landmark fallback, and TTS double-period cleanup
+              // Phase P9.ar: URL path matrix suffix stripping, prose --resolve source-switch guard + x-okstudio-adjudications footnote rewrite, Layer 2 visual-fact ToC/truncation hygiene, 2-word base-landmark fallback, and TTS double-period cleanup
               const { stripTrackingQueryParameters } = await import('../okf/provenance.js');
               const {
                 extractSpanGroundedVisualFactsForSlot: extractFactsP9ar,
@@ -17372,7 +17372,7 @@ export async function runIcmSelfTests(): Promise<{ passed: number }> {
                 '  - id: active-act-2026',
                 '    title: Consolidated Act 2026',
                 '    resource: https://agency.example.gov/act-2026',
-                'x-adjudications:',
+                'x-okstudio-adjudications:',
                 '  - id: item-1-switch',
                 '    kind: source-switch',
                 '    title: Consolidated edition update',
@@ -17405,7 +17405,7 @@ export async function runIcmSelfTests(): Promise<{ passed: number }> {
               const curatedAdjDoc = parseOkfDocument(curatedAdjRes.markdown);
               const updatedAdjSummary = String(
                 ((curatedAdjDoc.frontmatter['x-okstudio-adjudications'] ??
-                  curatedAdjDoc.frontmatter['x-adjudications']) as any)?.[0]?.summary || ''
+                  curatedAdjDoc.frontmatter['x-okstudio-adjudications']) as any)?.[0]?.summary || ''
               );
 
               const sanTruncatedFn = sanitizeFactP9ar(
@@ -17537,7 +17537,7 @@ export async function runIcmSelfTests(): Promise<{ passed: number }> {
                   fbLoaded.assets[0].slots.includes('overview') &&
                   fbLoaded.assets[0].slots.includes('module_01') &&
                   !doubleDotTts.includes('..'),
-                `P9.ar strips URL matrix/tracker suffixes (${cleanedMatrixUrl}), blocks multi-word prose autoReplaceSources, rewrites x-adjudications footnotes, filters ToC digit runs & cross-slot duplicate visual facts, shares 2-word base-landmark seeds (${JSON.stringify(fbLoaded.assets[0]?.slots)}), and collapses double TTS periods`
+                `P9.ar strips URL matrix/tracker suffixes (${cleanedMatrixUrl}), blocks multi-word prose autoReplaceSources, rewrites x-okstudio-adjudications footnotes, filters ToC digit runs & cross-slot duplicate visual facts, shares 2-word base-landmark seeds (${JSON.stringify(fbLoaded.assets[0]?.slots)}), and collapses double TTS periods`
               );
 
               // Phase P9.as: 48 KB PDF preview cache upgrade, HubSpot tracker cleanup, word-boundary span snapping, ToC/Mermaid/standard-code visual-fact hygiene, and heading trailing-underscore cleanup
@@ -17667,7 +17667,7 @@ export async function runIcmSelfTests(): Promise<{ passed: number }> {
                 `P9.as upgrades 16 KB cached PDFs to 48 KB (len=${upgradedPreview?.text?.length}), strips HubSpot params (${hubspotClean}), snaps claim spans to word boundaries ("${spanSnapHit?.exactText?.slice(0, 28)}"), blocks hierarchical ToC/Mermaid/shifted-window visual facts, and strips unmatched trailing underscores ("${normTrailingUnderscore.modules[0]?.title}")`
               );
 
-              // Phase P9.at: OKF v0.3 §4.1 `x-okstudio-*` producer-prefixed extension keys + legacy `x-*` read/promotion compatibility
+              // Phase P9.at: Pure OKF v0.3 §4.1 `x-okstudio-*` producer-prefixed extension keys (zero bare `x-*` legacy cruft in `src/`)
               const p9atWs = path.join(p9aqTmp, 'p9at_ws');
               const p9atBundle = path.join(p9atWs, 'bundle');
               const p9atIngestSrc = path.join(p9aqTmp, 'p9at_doc.txt');
@@ -17688,115 +17688,38 @@ export async function runIcmSelfTests(): Promise<{ passed: number }> {
               const p9atRefDoc = parseOkfDocument(p9atRefRaw);
               const p9atSpanSrc = p9atRefDoc.frontmatter.sources?.[0];
 
-              // Legacy `x-content-sha256` & `x-etag` read without false drift + in-place promotion to `x-okstudio-*` on `--stamp`
-              const p9atLegacyRefPath = path.join(p9atBundle, 'references', 'legacy-sha.md');
-              const p9atBodyBytes = 'Stable statutory paragraph § 12.';
-              const p9atExpectedSha = computeNormalizedSourceSha256(
-                Buffer.from(p9atBodyBytes, 'utf-8'),
-                'text/plain'
+              // Scan `src/` (excluding `src/tests/`) to ensure zero bare unprefixed OKF extension keys remain
+              const bareExtKeyRe = new RegExp(
+                '\\b(?:x-content-sha256|x-etag|x-http-status|x-adjudications|x-inline-pdf-blocked|x-char-interval|x-page|x-quote)\\b'
               );
-              fs.writeFileSync(
-                p9atLegacyRefPath,
-                [
-                  '---',
-                  'type: Reference',
-                  'title: Legacy Drift Concept',
-                  'status: stable',
-                  'generated: { by: "sync/1.0", at: "2026-12-15T10:00:00Z" }',
-                  'verified:',
-                  '  - { by: "sync/1.0", at: "2026-12-15T10:00:00Z" }',
-                  'sources:',
-                  '  - id: leg-1',
-                  '    resource: "https://registry.example.gov/statute.txt"',
-                  '    title: "Statute Text"',
-                  '    mime_type: text/plain',
-                  `    x-content-sha256: ${p9atExpectedSha}`,
-                  '    x-etag: "\\"v1\\""',
-                  '---',
-                  '# Legacy Drift Concept',
-                  '',
-                  'Stable statutory paragraph[^leg-1].',
-                  '',
-                  '[^leg-1]: Statute Text (https://registry.example.gov/statute.txt)',
-                ].join('\n'),
-                'utf-8'
-              );
-              const p9atDriftReport = await checkOkfBundleDrift(
-                path.join(p9atBundle, 'references'),
-                {
-                  stamp: true,
-                  fetchImpl: (async () =>
-                    new Response(p9atBodyBytes, {
-                      status: 200,
-                      headers: { 'content-type': 'text/plain', etag: '"v1"' },
-                    })) as typeof fetch,
+              const walkNonTestSrc = (dir: string, acc: string[] = []): string[] => {
+                for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+                  const full = path.join(dir, ent.name);
+                  if (ent.isDirectory()) {
+                    if (ent.name === 'tests') continue;
+                    walkNonTestSrc(full, acc);
+                  } else if (/\.(?:ts|js|mjs|md)$/.test(ent.name)) {
+                    const txt = fs.readFileSync(full, 'utf-8');
+                    if (bareExtKeyRe.test(txt)) {
+                      acc.push(path.relative(repoRootForTsc, full).replace(/\\/g, '/'));
+                    }
+                  }
                 }
-              );
-              const p9atPromotedDoc = parseOkfDocument(fs.readFileSync(p9atLegacyRefPath, 'utf-8'));
-              const p9atPromotedSrc = p9atPromotedDoc.frontmatter.sources?.[0];
-
-              // Legacy `x-adjudications` promoted to `x-okstudio-adjudications` on `verifyOkfConcept`
-              const p9atRun = 'p9at-verify-run-1797500000000';
-              const p9atS1Dir = path.join(p9atWs, 'runs', p9atRun, 'stages', '01_research', 'output');
-              fs.mkdirSync(p9atS1Dir, { recursive: true });
-              const p9atS1Path = path.join(p9atS1Dir, 'research_summary.md');
-              fs.writeFileSync(
-                p9atS1Path,
-                [
-                  '---',
-                  'type: Research Concept',
-                  'title: Legacy Adjudication Promotion',
-                  'status: draft',
-                  'generated: { by: "oks/2.0", at: "2026-12-15T11:00:00Z" }',
-                  'sources:',
-                  '  - id: s1',
-                  '    resource: "https://registry.example.gov/statute.txt"',
-                  '    title: "Statute Text"',
-                  'x-adjudications:',
-                  '  - id: item-1-conflict',
-                  '    number: 1',
-                  '    kind: select-value',
-                  '    title: Operating Window',
-                  '    status: resolved',
-                  '    selected: "290 barg"',
-                  '---',
-                  '# Legacy Adjudication Promotion',
-                  '',
-                  'Verified pressure is 290 barg[^s1].',
-                  '',
-                  '[^s1]: Statute Text (https://registry.example.gov/statute.txt)',
-                ].join('\n'),
-                'utf-8'
-              );
-              verifyOkfConcept(p9atRun, {
-                workspaceRoot: p9atWs,
-                by: 'human:reviewer',
-              });
-              const p9atVerifiedDoc = parseOkfDocument(fs.readFileSync(p9atS1Path, 'utf-8'));
+                return acc;
+              };
+              const bareKeyViolations = walkNonTestSrc(path.join(repoRootForTsc, 'src'));
               const p9atStrictVal = validateOkfBundle(p9atBundle, { strict: true });
 
               assert(
-                Boolean(p9atSpanSrc?.['x-okstudio-content-sha256']) &&
+                bareKeyViolations.length === 0 &&
+                  Boolean(p9atSpanSrc?.['x-okstudio-content-sha256']) &&
                   Boolean(p9atSpanSrc?.['x-okstudio-char-interval']) &&
                   p9atSpanSrc?.['x-okstudio-page'] === 1 &&
                   Boolean(p9atSpanSrc?.['x-okstudio-quote']) &&
-                  !('x-content-sha256' in (p9atSpanSrc || {})) &&
-                  !('x-char-interval' in (p9atSpanSrc || {})) &&
-                  !('x-page' in (p9atSpanSrc || {})) &&
-                  !('x-quote' in (p9atSpanSrc || {})) &&
-                  p9atDriftReport.unchanged === 1 &&
-                  p9atDriftReport.modified === 0 &&
-                  p9atPromotedSrc?.['x-okstudio-content-sha256'] === p9atExpectedSha &&
-                  p9atPromotedSrc?.['x-okstudio-etag'] === 'v1' &&
-                  !('x-content-sha256' in (p9atPromotedSrc || {})) &&
-                  !('x-etag' in (p9atPromotedSrc || {})) &&
-                  Array.isArray(p9atVerifiedDoc.frontmatter['x-okstudio-adjudications']) &&
-                  p9atVerifiedDoc.frontmatter['x-okstudio-adjudications']?.[0]?.selected === '290 barg' &&
-                  !('x-adjudications' in p9atVerifiedDoc.frontmatter) &&
                   p9atStrictVal.passed === true &&
                   p9atStrictVal.errors === 0 &&
                   p9atStrictVal.warnings === 0,
-                `P9.at emits OKF v0.3 §4.1 x-okstudio-* extension keys across ingest, drift, and verify while reading/promoting legacy bare x-* keys without false drift (val=${JSON.stringify(p9atStrictVal.findings)})`
+                `P9.at enforces pure OKF v0.3 §4.1 x-okstudio-* extension keys with zero bare legacy keys in src/ (violations=${JSON.stringify(bareKeyViolations)}, val=${JSON.stringify(p9atStrictVal.findings)})`
               );
             } finally {
               fs.rmSync(p9aqTmp, { recursive: true, force: true });

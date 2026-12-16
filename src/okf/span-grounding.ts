@@ -67,7 +67,7 @@ export interface SpanAlignmentResult {
 export interface QuoteGroundingFinding {
   sourceId: string;
   quoteText: string;
-  origin: 'source-x-quote' | 'inline-quoted-claim';
+  origin: 'source-x-okstudio-quote' | 'inline-quoted-claim';
   grounded: boolean;
   alignment: SpanAlignmentResult | null;
 }
@@ -963,8 +963,8 @@ export function auditOkfQuoteSpanGrounding(
     const sid = String(src.id || src.resource || '').trim();
     if (!sid) continue;
     const srcRec = src as unknown as Record<string, unknown>;
-    const rawQuoteVal = srcRec['x-okstudio-quote'] ?? srcRec['x-quote'];
-    const xQuote = typeof rawQuoteVal === 'string' ? rawQuoteVal.trim() : '';
+    const xQuote =
+      typeof srcRec['x-okstudio-quote'] === 'string' ? srcRec['x-okstudio-quote'].trim() : '';
     if (!xQuote) continue;
     const rawUrl = String(src.url || src.resource || '').trim();
     const fullText = lookupSourceText(sid, rawUrl);
@@ -973,7 +973,7 @@ export function auditOkfQuoteSpanGrounding(
     findings.push({
       sourceId: sid,
       quoteText: xQuote,
-      origin: 'source-x-quote',
+      origin: 'source-x-okstudio-quote',
       grounded: alignment !== null,
       alignment,
     });

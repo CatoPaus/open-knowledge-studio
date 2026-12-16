@@ -698,10 +698,7 @@ export async function runStage1Flow(input: {
     new Set([
       ...deadLinkSources.map((s) => s.id).filter((id) => activeFinalSourceIds.has(id)),
       ...(Array.isArray(stage1Doc.frontmatter.sources) ? stage1Doc.frontmatter.sources : [])
-        .filter((s) => {
-          const st = s?.['x-okstudio-http-status'] ?? s?.['x-http-status'];
-          return st === 404 || st === 410;
-        })
+        .filter((s) => s?.['x-okstudio-http-status'] === 404 || s?.['x-okstudio-http-status'] === 410)
         .map((s) => String(s?.id || '').trim())
         .filter(Boolean),
     ])
@@ -1578,16 +1575,9 @@ export function verifyOkfConcept(
   if (
     adjudicatedItems &&
     adjudicatedItems.length > 0 &&
-    !Array.isArray(doc.frontmatter['x-okstudio-adjudications']) &&
-    !Array.isArray(doc.frontmatter['x-adjudications'])
-  ) {
-    doc.frontmatter['x-okstudio-adjudications'] = adjudicatedItems;
-  } else if (
-    Array.isArray(doc.frontmatter['x-adjudications']) &&
     !Array.isArray(doc.frontmatter['x-okstudio-adjudications'])
   ) {
-    doc.frontmatter['x-okstudio-adjudications'] = doc.frontmatter['x-adjudications'];
-    delete doc.frontmatter['x-adjudications'];
+    doc.frontmatter['x-okstudio-adjudications'] = adjudicatedItems;
   }
   if (!doc.frontmatter.type) {
     doc.frontmatter.type = 'Research Concept';
@@ -1670,12 +1660,9 @@ export function verifyOkfConcept(
       allRejectedSourceIds.add(cleanOld);
     }
   }
-  const activeFrontmatterAdjudications = Array.isArray(doc.frontmatter['x-okstudio-adjudications'])
+  for (const adjItem of Array.isArray(doc.frontmatter['x-okstudio-adjudications'])
     ? doc.frontmatter['x-okstudio-adjudications']
-    : Array.isArray(doc.frontmatter['x-adjudications'])
-      ? doc.frontmatter['x-adjudications']
-      : [];
-  for (const adjItem of activeFrontmatterAdjudications) {
+    : []) {
     if (adjItem?.status === 'resolved' && typeof adjItem.selected === 'string') {
       const m = adjItem.selected.trim().match(/^replace:([^=\s]+)=(.+)$/i);
       if (m) {
@@ -1889,9 +1876,8 @@ export function verifyOkfConcept(
     replacedMap,
     addedSources,
     orphanClaimLines,
-    ...(activeFrontmatterAdjudications.length > 0 ||
-    Array.isArray(doc.frontmatter['x-okstudio-adjudications'])
-      ? { adjudications: activeFrontmatterAdjudications }
+    ...(Array.isArray(doc.frontmatter['x-okstudio-adjudications'])
+      ? { adjudications: doc.frontmatter['x-okstudio-adjudications'] }
       : {}),
     ...(vizOutputPath ? { vizOutputPath } : {}),
     ...(a2uiOutputPath ? { a2uiOutputPath } : {}),
@@ -2057,8 +2043,7 @@ function formatResearchForStage2Prompt(doc: OKFDocument, rawText: string): strin
 }
 
 export function buildStage2AdjudicationsPreamble(doc: OKFDocument): string {
-  const rawItems =
-    doc.frontmatter?.['x-okstudio-adjudications'] ?? doc.frontmatter?.['x-adjudications'];
+  const rawItems = doc.frontmatter?.['x-okstudio-adjudications'];
   if (!Array.isArray(rawItems) || rawItems.length === 0) return '';
   const lines: string[] = [];
   for (const item of rawItems) {

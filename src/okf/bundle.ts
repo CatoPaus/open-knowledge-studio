@@ -424,17 +424,13 @@ export function mergeConceptDocuments(
     mergedFm.verified = combinedVerified;
   }
 
-  // Merge `x-okstudio-adjudications` (with legacy `x-adjudications` read fallback) by `id`
+  // Merge `x-okstudio-adjudications` by `id` (preserving prior resolved decisions unless incoming overrides)
   const existingAdj = Array.isArray(existing.frontmatter?.['x-okstudio-adjudications'])
     ? existing.frontmatter['x-okstudio-adjudications']
-    : Array.isArray(existing.frontmatter?.['x-adjudications'])
-      ? existing.frontmatter['x-adjudications']
-      : [];
+    : [];
   const incomingAdj = Array.isArray(incoming.frontmatter?.['x-okstudio-adjudications'])
     ? incoming.frontmatter['x-okstudio-adjudications']
-    : Array.isArray(incoming.frontmatter?.['x-adjudications'])
-      ? incoming.frontmatter['x-adjudications']
-      : [];
+    : [];
   if (existingAdj.length > 0 && incomingAdj.length > 0) {
     const mergedAdjMap = new Map<string, any>();
     for (const item of existingAdj) {
@@ -448,13 +444,6 @@ export function mergeConceptDocuments(
       }
     }
     mergedFm['x-okstudio-adjudications'] = Array.from(mergedAdjMap.values());
-    delete mergedFm['x-adjudications'];
-  } else if (
-    Array.isArray(mergedFm['x-adjudications']) &&
-    !Array.isArray(mergedFm['x-okstudio-adjudications'])
-  ) {
-    mergedFm['x-okstudio-adjudications'] = mergedFm['x-adjudications'];
-    delete mergedFm['x-adjudications'];
   }
 
   return {

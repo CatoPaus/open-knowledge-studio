@@ -25,20 +25,6 @@ export interface OKFSource {
   'x-okstudio-char-interval'?: string;
   'x-okstudio-page'?: number;
   'x-okstudio-quote'?: string;
-  /** @deprecated Legacy pre-§4.1 bare key retained for backwards-compatible reads */
-  'x-content-sha256'?: string;
-  /** @deprecated Legacy pre-§4.1 bare key retained for backwards-compatible reads */
-  'x-etag'?: string;
-  /** @deprecated Legacy pre-§4.1 bare key retained for backwards-compatible reads */
-  'x-http-status'?: number;
-  /** @deprecated Legacy pre-§4.1 bare key retained for backwards-compatible reads */
-  'x-inline-pdf-blocked'?: boolean;
-  /** @deprecated Legacy pre-§4.1 bare key retained for backwards-compatible reads */
-  'x-char-interval'?: string;
-  /** @deprecated Legacy pre-§4.1 bare key retained for backwards-compatible reads */
-  'x-page'?: number;
-  /** @deprecated Legacy pre-§4.1 bare key retained for backwards-compatible reads */
-  'x-quote'?: string;
   [key: string]: unknown;
 }
 
@@ -84,8 +70,6 @@ export interface OKFFrontmatter {
   sources?: OKFSource[];
   usage_window?: { from: string; to: string };
   'x-okstudio-adjudications'?: OkfAdjudicationItem[];
-  /** @deprecated Legacy pre-§4.1 bare key retained for backwards-compatible reads */
-  'x-adjudications'?: OkfAdjudicationItem[];
   [key: string]: any;
 }
 
@@ -706,7 +690,7 @@ function serializeYamlKeyValue(key: string, val: any, indent: string = ''): stri
         const preferredOrder =
           key === 'sources'
             ? PREFERRED_OKF_SOURCE_KEY_ORDER
-            : key === 'x-okstudio-adjudications' || key === 'x-adjudications'
+            : key === 'x-okstudio-adjudications'
               ? PREFERRED_OKF_ADJUDICATION_KEY_ORDER
               : key === 'options'
                 ? PREFERRED_OKF_ADJUDICATION_OPTION_KEY_ORDER

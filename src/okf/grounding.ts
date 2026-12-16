@@ -284,8 +284,7 @@ export function curateOkfSources(
               .replace(dupNewRe, '$1');
           }
         }
-        const adjItems =
-          doc.frontmatter['x-okstudio-adjudications'] ?? doc.frontmatter['x-adjudications'];
+        const adjItems = doc.frontmatter['x-okstudio-adjudications'];
         if (Array.isArray(adjItems)) {
           for (const adj of adjItems as Array<Record<string, any>>) {
             if (!adj || typeof adj !== 'object') continue;
@@ -1938,11 +1937,9 @@ export async function cleanGroundingLinks(
     const deadSt = s.resource ? deadHttpStatusMap.get(s.resource) : undefined;
     if (deadSt === 404 || deadSt === 410) {
       s['x-okstudio-http-status'] = deadSt;
-      delete s['x-http-status'];
     }
     if (s.resource && cspBlockedUrls.has(s.resource)) {
       s['x-okstudio-inline-pdf-blocked'] = true;
-      delete s['x-inline-pdf-blocked'];
     }
   }
   fm.sources = finalSources;
@@ -2667,7 +2664,7 @@ function extractSideBySideTableOptions(cells: string[]): OkfAdjudicationOption[]
 
 /**
  * Extracts structured Stage 1 Intermission adjudication items (`source-switch`, `select-value`, `open-gap`)
- * from `doc.frontmatter['x-okstudio-adjudications']` (with legacy `x-adjudications` fallback) and any trailing Discrepancies / Source Conflicts / Open Points
+ * from `doc.frontmatter['x-okstudio-adjudications']` and any trailing Discrepancies / Source Conflicts / Open Points
  * H2/H3 section in `doc.body` (outside fenced code blocks), preserving previously saved decisions.
  */
 export function extractIntermissionAdjudications(doc: OKFDocument): OkfAdjudicationItem[] {
@@ -2687,8 +2684,7 @@ export function extractIntermissionAdjudications(doc: OKFDocument): OkfAdjudicat
       .trim()
       .toLowerCase();
 
-  const rawExisting =
-    doc?.frontmatter?.['x-okstudio-adjudications'] ?? doc?.frontmatter?.['x-adjudications'];
+  const rawExisting = doc?.frontmatter?.['x-okstudio-adjudications'];
   if (Array.isArray(rawExisting)) {
     for (const entry of rawExisting) {
       const norm = normalizeExistingAdjudicationItem(entry);
@@ -2727,7 +2723,7 @@ export function extractIntermissionAdjudications(doc: OKFDocument): OkfAdjudicat
   const isDeprecatedOrBrokenSource = (srcId: string): boolean => {
     const meta = frontmatterSourceMap.get(srcId);
     if (!meta) return false;
-    const httpStatus = Number(meta['x-okstudio-http-status'] ?? meta['x-http-status']);
+    const httpStatus = Number(meta['x-okstudio-http-status']);
     if (Number.isFinite(httpStatus) && httpStatus >= 400) return true;
     const hay = `${meta.id || ''} ${meta.title || ''} ${meta.resource || ''}`;
     return /\b(?:archive|snapshot|wayback|supersed\w*|outdated|obsolet\w*|deprecated)\b|web\.archive\.org/i.test(
@@ -3415,9 +3411,7 @@ export function applyIntermissionAdjudications(
     noteEntries.length > 0 ||
     (/^human:/i.test(decidedBy) &&
       items.some((it) => it.status === 'check-later' || it.status === 'resolved'));
-  const hadExistingFrontmatterAdj =
-    Array.isArray(doc.frontmatter['x-okstudio-adjudications']) ||
-    Array.isArray(doc.frontmatter['x-adjudications']);
+  const hadExistingFrontmatterAdj = Array.isArray(doc.frontmatter['x-okstudio-adjudications']);
 
   const deferredItemIds = new Set<string>();
 
@@ -3525,7 +3519,6 @@ export function applyIntermissionAdjudications(
       };
       return cleaned;
     });
-    delete doc.frontmatter['x-adjudications'];
   }
 
   const hadExistingBodyBlock = /<!-- okf:adjudications-start -->/.test(String(doc.body || ''));
@@ -3594,7 +3587,7 @@ export function applyIntermissionAdjudications(
 /**
  * Surgically merges a Stage 1 Turn-2 `system_input` Public Gap-Resolution addendum (`[GAP:<id>] ...[^src]`)
  * into the primary Stage 1 OKF v0.3 document without rewriting Turn 1 prose, preserving 3-way footnote parity
- * and stamping auto-resolved `x-adjudications` entries (`status: 'resolved'`).
+ * and stamping auto-resolved `x-okstudio-adjudications` entries (`status: 'resolved'`).
  */
 export function mergeStage1PublicGapAddendum(
   baseMarkdown: string,
