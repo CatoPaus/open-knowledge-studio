@@ -936,7 +936,7 @@ export function alignSpanToSource(
 }
 
 /**
- * Zero-token audit of verbatim quotes (`sources[].x-quote` and inline `"..."` / `«...»` quotes
+ * Zero-token audit of verbatim quotes (`sources[].x-okstudio-quote` and inline `"..."` / `«...»` quotes
  * bound to `[^id]` footnotes) against available local/cached source texts (`pdfPreviewsByUrl`,
  * `bundle/references/*.md`, or ingested local corpora).
  */
@@ -963,7 +963,8 @@ export function auditOkfQuoteSpanGrounding(
     const sid = String(src.id || src.resource || '').trim();
     if (!sid) continue;
     const srcRec = src as unknown as Record<string, unknown>;
-    const xQuote = typeof srcRec['x-quote'] === 'string' ? srcRec['x-quote'].trim() : '';
+    const rawQuoteVal = srcRec['x-okstudio-quote'] ?? srcRec['x-quote'];
+    const xQuote = typeof rawQuoteVal === 'string' ? rawQuoteVal.trim() : '';
     if (!xQuote) continue;
     const rawUrl = String(src.url || src.resource || '').trim();
     const fullText = lookupSourceText(sid, rawUrl);

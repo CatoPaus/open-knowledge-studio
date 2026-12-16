@@ -2218,7 +2218,9 @@
     const isHistoricalOrArchiveUrl =
       archiveSegmentRe.test(decodedUrl) || isHistoricalRangeFile || isDatedStaticSnapshot;
     const domainMismatch = Boolean(prov && prov.domainMismatch);
-    const rawHttpStatus = Number((src && (src["x-http-status"] || src.httpStatus)) || 0);
+    const rawHttpStatus = Number(
+      (src && (src["x-okstudio-http-status"] || src["x-http-status"] || src.httpStatus)) || 0
+    );
     const isDeadHttpLink = rawHttpStatus === 404 || rawHttpStatus === 410;
     return {
       domainMismatch: domainMismatch,
@@ -4401,7 +4403,9 @@
           const hasCachedPdfText = isPdfEntry && Boolean(lookupPdfPreviewForUrl(rawUrl));
           let resolvedHref = rawUrl;
           if (!isPdfEntry) {
-            const xQuote = String(entry.src["x-quote"] || "").trim();
+            const xQuote = String(
+              entry.src["x-okstudio-quote"] || entry.src["x-quote"] || ""
+            ).trim();
             let quoteForFrag = xQuote;
             if (!quoteForFrag && blockClaimContext) {
               const qm = blockClaimContext.match(/(?:"([^"]{20,240})"|«([^»]{20,240})»|“([^”]{20,240})”)/);
@@ -4416,7 +4420,11 @@
           card.rel = "noopener noreferrer";
           if (
             isPdfEntry &&
-            (hasCachedPdfText || isEmbeddedSandboxedPreview() || Boolean(entry.src["x-inline-pdf-blocked"]))
+            (hasCachedPdfText ||
+              isEmbeddedSandboxedPreview() ||
+              Boolean(
+                entry.src["x-okstudio-inline-pdf-blocked"] || entry.src["x-inline-pdf-blocked"]
+              ))
           ) {
             card.addEventListener("click", function (ev) {
               ev.preventDefault();
@@ -9992,8 +10000,11 @@
   function alignClientClaimSpan(claimText, sourceText, srcObj) {
     const src = String(sourceText || "");
     if (!src) return null;
-    // 1. Direct pre-verified x-char-interval or RFC 5147 `#char=start,end` on source metadata
+    // 1. Direct pre-verified x-okstudio-char-interval (or legacy x-char-interval) or RFC 5147 `#char=start,end` on source metadata
     const rawIntervalSpec =
+      (srcObj &&
+        typeof srcObj["x-okstudio-char-interval"] === "string" &&
+        srcObj["x-okstudio-char-interval"]) ||
       (srcObj && typeof srcObj["x-char-interval"] === "string" && srcObj["x-char-interval"]) ||
       (srcObj &&
         typeof (srcObj.resource || srcObj.url) === "string" &&
@@ -10007,7 +10018,9 @@
           return {
             start: s0,
             end: e0,
-            pageNumber: Number(srcObj && srcObj["x-page"]) || resolveClientPageAtOffset(src, s0),
+            pageNumber:
+              Number(srcObj && (srcObj["x-okstudio-page"] || srcObj["x-page"])) ||
+              resolveClientPageAtOffset(src, s0),
           };
         }
       }
@@ -10098,8 +10111,15 @@
       };
     };
 
-    if (srcObj && typeof srcObj["x-quote"] === "string" && srcObj["x-quote"].trim()) {
-      const xq = tryVerbatim(srcObj["x-quote"].trim(), 0.72);
+    const srcVerbatimQuote =
+      srcObj &&
+      (typeof srcObj["x-okstudio-quote"] === "string"
+        ? srcObj["x-okstudio-quote"]
+        : typeof srcObj["x-quote"] === "string"
+          ? srcObj["x-quote"]
+          : "");
+    if (srcVerbatimQuote && srcVerbatimQuote.trim()) {
+      const xq = tryVerbatim(srcVerbatimQuote.trim(), 0.72);
       if (xq) return xq;
     }
 

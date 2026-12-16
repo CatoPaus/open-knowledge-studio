@@ -9469,10 +9469,10 @@ export async function runIcmSelfTests(): Promise<{ passed: number }> {
         '',
       ].join('\n')
     );
-    rtRawDoc.frontmatter['x-adjudications'] = roundTripItems;
+    rtRawDoc.frontmatter['x-okstudio-adjudications'] = roundTripItems;
     const rtSerialized = serializeOkfDocument(rtRawDoc);
     const rtReparsed = parseOkfDocument(rtSerialized);
-    const rtAdj = rtReparsed.frontmatter['x-adjudications'] || [];
+    const rtAdj = rtReparsed.frontmatter['x-okstudio-adjudications'] || [];
     assert(
       rtAdj.length === 3 &&
         rtAdj[0]?.id === 'item-1-archive-mismatch' &&
@@ -9830,7 +9830,7 @@ export async function runIcmSelfTests(): Promise<{ passed: number }> {
       const adjVerifyRes = verifyOkfConcept(adjRunId, verifyOpts);
       const verifiedRunMd = fs.readFileSync(path.join(adjS1Out, 'research_summary.md'), 'utf-8');
       const verifiedRunDoc = parseOkfDocument(verifiedRunMd);
-      const persistedAdj = verifiedRunDoc.frontmatter['x-adjudications'] || [];
+      const persistedAdj = verifiedRunDoc.frontmatter['x-okstudio-adjudications'] || [];
       const strictAdjBundleReport = validateOkfBundle(path.join(adjWs, 'bundle'), { strict: true });
 
       assert(
@@ -9905,7 +9905,7 @@ export async function runIcmSelfTests(): Promise<{ passed: number }> {
       const cliVerifiedDoc = parseOkfDocument(
         fs.readFileSync(path.join(cliAdjOut, 'research_summary.md'), 'utf-8')
       );
-      const cliSavedAdj = cliVerifiedDoc.frontmatter['x-adjudications'] || [];
+      const cliSavedAdj = cliVerifiedDoc.frontmatter['x-okstudio-adjudications'] || [];
       assert(
         cliVerifyProc.status === 0 &&
           cliVerifiedDoc.frontmatter.status === 'stable' &&
@@ -11976,7 +11976,7 @@ export async function runIcmSelfTests(): Promise<{ passed: number }> {
       });
       const verifiedSiblingDoc = parseOkfDocument(fs.readFileSync(p9jResearchPath, 'utf-8'));
       const savedSiblingAdj: OkfAdjudicationItem[] =
-        verifiedSiblingDoc.frontmatter['x-adjudications'] || [];
+        verifiedSiblingDoc.frontmatter['x-okstudio-adjudications'] || [];
 
       // Single-speaker Stage 4 `actionItem` inclusion on `pillars[]`
       fs.writeFileSync(
@@ -12958,8 +12958,8 @@ export async function runIcmSelfTests(): Promise<{ passed: number }> {
       assert(
         capturedDeadLinks.length === 1 &&
           capturedDeadLinks[0]?.httpStatus === 404 &&
-          src404?.['x-http-status'] === 404 &&
-          src403?.['x-http-status'] === undefined &&
+          src404?.['x-okstudio-http-status'] === 404 &&
+          src403?.['x-okstudio-http-status'] === undefined &&
           deadBundleVal.passed === true &&
           deadBundleVal.errors === 0 &&
           deadBundleVal.warnings === 0 &&
@@ -13091,8 +13091,8 @@ export async function runIcmSelfTests(): Promise<{ passed: number }> {
       '2026-12-10T09:00:00Z'
     );
     const mergedGapDoc = parseOkfDocument(mergedGapRes.markdown);
-    const mergedAdjs = Array.isArray(mergedGapDoc.frontmatter['x-adjudications'])
-      ? (mergedGapDoc.frontmatter['x-adjudications'] as OkfAdjudicationItem[])
+    const mergedAdjs = Array.isArray(mergedGapDoc.frontmatter['x-okstudio-adjudications'])
+      ? (mergedGapDoc.frontmatter['x-okstudio-adjudications'] as OkfAdjudicationItem[])
       : [];
     const adjNote0 = String(mergedAdjs[0]?.selected || '');
     const adjNote1 = String(mergedAdjs[1]?.selected || '');
@@ -13774,8 +13774,8 @@ export async function runIcmSelfTests(): Promise<{ passed: number }> {
             wafDriftFmt.includes('Restricted: 2') &&
             wafDriftFmt.includes('[RESTRICTED]') &&
             wafDriftFmt.includes('WAF/CDN') &&
-            Boolean(stampedLive?.['x-content-sha256']) &&
-            stampedWaf?.['x-content-sha256'] === undefined,
+            Boolean(stampedLive?.['x-okstudio-content-sha256']) &&
+            stampedWaf?.['x-okstudio-content-sha256'] === undefined,
           `P9.r extracts compound *hull open-gap sub-sections (preserving nested **Sub-label:** sub-bullets and ignoring Nøkkelhull), extracts (motstrid ...) interior bold select-value options, and separates HTTP 401/403/429 restricted responses from dead links in checkOkfBundleDrift (p9rAdj=${JSON.stringify(p9rAdj)}, wafDrift=${JSON.stringify(wafDriftDefault)})`
         );
       } finally {
@@ -17404,7 +17404,8 @@ export async function runIcmSelfTests(): Promise<{ passed: number }> {
               });
               const curatedAdjDoc = parseOkfDocument(curatedAdjRes.markdown);
               const updatedAdjSummary = String(
-                (curatedAdjDoc.frontmatter['x-adjudications'] as any)?.[0]?.summary || ''
+                ((curatedAdjDoc.frontmatter['x-okstudio-adjudications'] ??
+                  curatedAdjDoc.frontmatter['x-adjudications']) as any)?.[0]?.summary || ''
               );
 
               const sanTruncatedFn = sanitizeFactP9ar(
@@ -17664,6 +17665,138 @@ export async function runIcmSelfTests(): Promise<{ passed: number }> {
                   normTrailingUnderscore.modules[0]?.title ===
                     'Outstanding Universal Value under Criterion (iii)',
                 `P9.as upgrades 16 KB cached PDFs to 48 KB (len=${upgradedPreview?.text?.length}), strips HubSpot params (${hubspotClean}), snaps claim spans to word boundaries ("${spanSnapHit?.exactText?.slice(0, 28)}"), blocks hierarchical ToC/Mermaid/shifted-window visual facts, and strips unmatched trailing underscores ("${normTrailingUnderscore.modules[0]?.title}")`
+              );
+
+              // Phase P9.at: OKF v0.3 §4.1 `x-okstudio-*` producer-prefixed extension keys + legacy `x-*` read/promotion compatibility
+              const p9atWs = path.join(p9aqTmp, 'p9at_ws');
+              const p9atBundle = path.join(p9atWs, 'bundle');
+              const p9atIngestSrc = path.join(p9aqTmp, 'p9at_doc.txt');
+              fs.writeFileSync(
+                p9atIngestSrc,
+                '[Page 1]\nSubsea pipeline operating pressure reaches 290 barg across a 100 km corridor.\n',
+                'utf-8'
+              );
+              const p9atIngestRes = await ingestCorpusToOkfBundle({
+                inputPath: p9atIngestSrc,
+                workspaceRoot: p9atWs,
+                bundleRoot: p9atBundle,
+                title: 'Pipeline Pressure Spec',
+                slug: 'pipeline-pressure-spec',
+                offlineDeterministic: true,
+              });
+              const p9atRefRaw = fs.readFileSync(p9atIngestRes.referencePathsWritten[0], 'utf-8');
+              const p9atRefDoc = parseOkfDocument(p9atRefRaw);
+              const p9atSpanSrc = p9atRefDoc.frontmatter.sources?.[0];
+
+              // Legacy `x-content-sha256` & `x-etag` read without false drift + in-place promotion to `x-okstudio-*` on `--stamp`
+              const p9atLegacyRefPath = path.join(p9atBundle, 'references', 'legacy-sha.md');
+              const p9atBodyBytes = 'Stable statutory paragraph § 12.';
+              const p9atExpectedSha = computeNormalizedSourceSha256(
+                Buffer.from(p9atBodyBytes, 'utf-8'),
+                'text/plain'
+              );
+              fs.writeFileSync(
+                p9atLegacyRefPath,
+                [
+                  '---',
+                  'type: Reference',
+                  'title: Legacy Drift Concept',
+                  'status: stable',
+                  'generated: { by: "sync/1.0", at: "2026-12-15T10:00:00Z" }',
+                  'verified:',
+                  '  - { by: "sync/1.0", at: "2026-12-15T10:00:00Z" }',
+                  'sources:',
+                  '  - id: leg-1',
+                  '    resource: "https://registry.example.gov/statute.txt"',
+                  '    title: "Statute Text"',
+                  '    mime_type: text/plain',
+                  `    x-content-sha256: ${p9atExpectedSha}`,
+                  '    x-etag: "\\"v1\\""',
+                  '---',
+                  '# Legacy Drift Concept',
+                  '',
+                  'Stable statutory paragraph[^leg-1].',
+                  '',
+                  '[^leg-1]: Statute Text (https://registry.example.gov/statute.txt)',
+                ].join('\n'),
+                'utf-8'
+              );
+              const p9atDriftReport = await checkOkfBundleDrift(
+                path.join(p9atBundle, 'references'),
+                {
+                  stamp: true,
+                  fetchImpl: (async () =>
+                    new Response(p9atBodyBytes, {
+                      status: 200,
+                      headers: { 'content-type': 'text/plain', etag: '"v1"' },
+                    })) as typeof fetch,
+                }
+              );
+              const p9atPromotedDoc = parseOkfDocument(fs.readFileSync(p9atLegacyRefPath, 'utf-8'));
+              const p9atPromotedSrc = p9atPromotedDoc.frontmatter.sources?.[0];
+
+              // Legacy `x-adjudications` promoted to `x-okstudio-adjudications` on `verifyOkfConcept`
+              const p9atRun = 'p9at-verify-run-1797500000000';
+              const p9atS1Dir = path.join(p9atWs, 'runs', p9atRun, 'stages', '01_research', 'output');
+              fs.mkdirSync(p9atS1Dir, { recursive: true });
+              const p9atS1Path = path.join(p9atS1Dir, 'research_summary.md');
+              fs.writeFileSync(
+                p9atS1Path,
+                [
+                  '---',
+                  'type: Research Concept',
+                  'title: Legacy Adjudication Promotion',
+                  'status: draft',
+                  'generated: { by: "oks/2.0", at: "2026-12-15T11:00:00Z" }',
+                  'sources:',
+                  '  - id: s1',
+                  '    resource: "https://registry.example.gov/statute.txt"',
+                  '    title: "Statute Text"',
+                  'x-adjudications:',
+                  '  - id: item-1-conflict',
+                  '    number: 1',
+                  '    kind: select-value',
+                  '    title: Operating Window',
+                  '    status: resolved',
+                  '    selected: "290 barg"',
+                  '---',
+                  '# Legacy Adjudication Promotion',
+                  '',
+                  'Verified pressure is 290 barg[^s1].',
+                  '',
+                  '[^s1]: Statute Text (https://registry.example.gov/statute.txt)',
+                ].join('\n'),
+                'utf-8'
+              );
+              verifyOkfConcept(p9atRun, {
+                workspaceRoot: p9atWs,
+                by: 'human:reviewer',
+              });
+              const p9atVerifiedDoc = parseOkfDocument(fs.readFileSync(p9atS1Path, 'utf-8'));
+              const p9atStrictVal = validateOkfBundle(p9atBundle, { strict: true });
+
+              assert(
+                Boolean(p9atSpanSrc?.['x-okstudio-content-sha256']) &&
+                  Boolean(p9atSpanSrc?.['x-okstudio-char-interval']) &&
+                  p9atSpanSrc?.['x-okstudio-page'] === 1 &&
+                  Boolean(p9atSpanSrc?.['x-okstudio-quote']) &&
+                  !('x-content-sha256' in (p9atSpanSrc || {})) &&
+                  !('x-char-interval' in (p9atSpanSrc || {})) &&
+                  !('x-page' in (p9atSpanSrc || {})) &&
+                  !('x-quote' in (p9atSpanSrc || {})) &&
+                  p9atDriftReport.unchanged === 1 &&
+                  p9atDriftReport.modified === 0 &&
+                  p9atPromotedSrc?.['x-okstudio-content-sha256'] === p9atExpectedSha &&
+                  p9atPromotedSrc?.['x-okstudio-etag'] === 'v1' &&
+                  !('x-content-sha256' in (p9atPromotedSrc || {})) &&
+                  !('x-etag' in (p9atPromotedSrc || {})) &&
+                  Array.isArray(p9atVerifiedDoc.frontmatter['x-okstudio-adjudications']) &&
+                  p9atVerifiedDoc.frontmatter['x-okstudio-adjudications']?.[0]?.selected === '290 barg' &&
+                  !('x-adjudications' in p9atVerifiedDoc.frontmatter) &&
+                  p9atStrictVal.passed === true &&
+                  p9atStrictVal.errors === 0 &&
+                  p9atStrictVal.warnings === 0,
+                `P9.at emits OKF v0.3 §4.1 x-okstudio-* extension keys across ingest, drift, and verify while reading/promoting legacy bare x-* keys without false drift (val=${JSON.stringify(p9atStrictVal.findings)})`
               );
             } finally {
               fs.rmSync(p9aqTmp, { recursive: true, force: true });

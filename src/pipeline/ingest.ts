@@ -450,10 +450,10 @@ function writeGroundedExtractionsToOkfReference(params: {
       title: `${title}${pageLabel} (char ${charStart}..${charEnd})`,
       mime_type: mimeType,
       retrieved_at: nowIso,
-      'x-content-sha256': sha256,
-      'x-char-interval': `${charStart}..${charEnd}`,
-      ...(pageNum ? { 'x-page': pageNum } : {}),
-      'x-quote': cleanQuote.slice(0, 360),
+      'x-okstudio-content-sha256': sha256,
+      'x-okstudio-char-interval': `${charStart}..${charEnd}`,
+      ...(pageNum ? { 'x-okstudio-page': pageNum } : {}),
+      'x-okstudio-quote': cleanQuote.slice(0, 360),
     });
 
     const clsKey = (ext.extractionClass || 'fact').trim() || 'fact';

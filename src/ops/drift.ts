@@ -160,7 +160,7 @@ async function readBoundedBytes(
 /**
  * Probes external `sources[]` across all OKF v0.3 concepts in `bundleRoot` at zero LLM token cost,
  * classifying each source as `'unchanged'`, `'modified'`, `'unreachable'`, or `'skipped'`.
- * When `options.stamp` is `true`, persists `x-content-sha256` (and `x-etag` / `last_modified` when available)
+ * When `options.stamp` is `true`, persists `x-okstudio-content-sha256` (and `x-okstudio-etag` / `last_modified` when available)
  * onto reachable `sources[]` entries without altering `generated.at` (`SPEC.md` §5.2).
  */
 export async function checkOkfBundleDrift(
@@ -262,12 +262,14 @@ export async function checkOkfBundleDrift(
 
       const probeUrl = resource.split('#')[0];
       const existing = probeBuckets.get(probeUrl);
+      const rawShaVal = entry['x-okstudio-content-sha256'] ?? entry['x-content-sha256'];
       const entrySha =
-        typeof entry['x-content-sha256'] === 'string' && entry['x-content-sha256'].trim()
-          ? entry['x-content-sha256'].trim().toLowerCase()
+        typeof rawShaVal === 'string' && rawShaVal.trim()
+          ? rawShaVal.trim().toLowerCase()
           : undefined;
+      const rawEtagVal = entry['x-okstudio-etag'] ?? entry['x-etag'];
       const entryEtag = normalizeEtagValue(
-        typeof entry['x-etag'] === 'string' ? entry['x-etag'] : undefined
+        typeof rawEtagVal === 'string' ? rawEtagVal : undefined
       );
       const entryLastMod =
         !isOkfBlank(entry.last_modified) ? String(entry.last_modified).trim() : undefined;
@@ -660,12 +662,32 @@ export async function checkOkfBundleDrift(
         ) {
           continue;
         }
-        if (hit.liveSha256 && src['x-content-sha256'] !== hit.liveSha256) {
-          src['x-content-sha256'] = hit.liveSha256;
+        if (
+          hit.liveSha256 &&
+          (src['x-okstudio-content-sha256'] !== hit.liveSha256 || 'x-content-sha256' in src)
+        ) {
+          src['x-okstudio-content-sha256'] = hit.liveSha256;
+          delete src['x-content-sha256'];
+          changed = true;
+        } else if ('x-content-sha256' in src) {
+          if (!src['x-okstudio-content-sha256'] && typeof src['x-content-sha256'] === 'string') {
+            src['x-okstudio-content-sha256'] = src['x-content-sha256'];
+          }
+          delete src['x-content-sha256'];
           changed = true;
         }
-        if (hit.liveEtag && src['x-etag'] !== hit.liveEtag) {
-          src['x-etag'] = hit.liveEtag;
+        if (
+          hit.liveEtag &&
+          (src['x-okstudio-etag'] !== hit.liveEtag || 'x-etag' in src)
+        ) {
+          src['x-okstudio-etag'] = hit.liveEtag;
+          delete src['x-etag'];
+          changed = true;
+        } else if ('x-etag' in src) {
+          if (!src['x-okstudio-etag'] && typeof src['x-etag'] === 'string') {
+            src['x-okstudio-etag'] = src['x-etag'];
+          }
+          delete src['x-etag'];
           changed = true;
         }
         if (hit.liveLastModified && !hit.dynamicLastModified && isOkfBlank(src.last_modified)) {
