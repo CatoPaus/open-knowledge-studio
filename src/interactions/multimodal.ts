@@ -1881,16 +1881,19 @@ export async function generateFlashTtsAudioInteraction(
   let wasFlagged = false;
   let bestCandidate: FlashTtsAudioResult | undefined;
   let bestDefectScore = Number.POSITIVE_INFINITY;
+  const curClipSplitDepth = Number(
+    (options.audioQa as Record<string, any> | undefined)?._clipSplitDepth || 0
+  );
   const allowClipSplit =
-    !(options.audioQa as Record<string, any> | undefined)?._isClipSplitSubchunk &&
-    leafExpectedTranscript.length >= 260;
+    curClipSplitDepth < 2 &&
+    leafExpectedTranscript.length >= (curClipSplitDepth === 0 ? 260 : 180);
 
   const trySplitAndStitchOnClippedDefect = async (
     clipReason: string
   ): Promise<FlashTtsAudioResult | null> => {
     if (!allowClipSplit) return null;
     const halfBudget = Math.max(
-      140,
+      120,
       Math.ceil(computeEffectiveTtsSpokenLength(leafExpectedTranscript) * 0.56)
     );
     const subChunks = splitTtsTranscriptIntoSafeChunks(
@@ -1920,12 +1923,12 @@ export async function generateFlashTtsAudioInteraction(
       options.styleInstruction?.trim() || validTurns[0]?.style?.trim();
 
     for (let sIdx = 0; sIdx < subChunks.length; sIdx++) {
-      const subQaCfg: FlashTtsAudioQaConfig & { _isClipSplitSubchunk?: boolean } = {
+      const subQaCfg: FlashTtsAudioQaConfig & { _clipSplitDepth?: number } = {
         ...options.audioQa!,
-        maxQaRetries: Math.max(1, maxQaRetries - 1),
+        maxQaRetries: Math.max(2, maxQaRetries),
         slotId: `${slotTag}${segSuffix}_part${sIdx + 1}`,
         segmentIndex: undefined,
-        _isClipSplitSubchunk: true,
+        _clipSplitDepth: curClipSplitDepth + 1,
       };
       const subRes = await generateFlashTtsAudioInteraction({
         transcriptText: subChunks[sIdx],

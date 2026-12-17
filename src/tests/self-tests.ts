@@ -5,11 +5,11 @@ import { execFileSync, spawnSync } from 'child_process';
 import { fileURLToPath } from 'url';
 
 import { DECISIONS_API_URL, DEFAULT_EN_UI_LOCALE, DEFAULT_ICM_LOCALE, DEFAULT_LOCKED_VOICE_VERBATIM_STYLE, DEFAULT_WAV_TRAILING_SILENCE_MS, FLASH_TTS_TERMINAL_PAUSE_TAG, GEMINI_4_CARBON_MODEL, GEMINI_4_HYDROGEN_MODEL, GEMINI_4_NEON_MODEL, GEMINI_DECISION_FALLBACK_MODEL, GEMINI_DECISION_MODEL, GEMINI_FLASH_TTS_MODEL, GEMINI_NANO_BANANA_MODEL, INTERACTIONS_API_URL, type IcmLocalePack, MAX_TTS_CHARS_PER_CALL, VOICES_API_URL, buildGoogleDecisionsRequestBody, buildInteractionInputSteps, buildJevDecisionsRequestBody, buildOpenAiDecisionsRequestBody, buildTtsSegmentAudioQaSpec, buildVoiceLockQaSpec, clampThinkingLevelForModel, computeEffectiveTtsSpokenLength, computeVoiceLockFingerprint, condenseVoiceDesignPromptForRetry, createPromptedVoice, deleteStoredVoice, detectAbruptWavSpeechCutoff, detectMediaMimeAndExtension, ensureFlashTtsTerminalPauseTag, ensureWavTrailingSilence, ensureWorkspaceLockedVoice, evaluateDecisions, evaluateTtsSegmentAudioQaAnswers, evaluateVoiceLockQaAnswers, generateFlashTtsAudioInteraction, getPrebuiltStudioVoiceProfile, inferBcp47LanguageCode, isCustomVoiceId, isPrebuiltStudioVoiceName, loadDotEnvIfExists, loadStagePromptContract, loadWorkspaceLocale, mergeIcmLocalePack, normalizeDecisionAnswers, normalizeGemini4ModelId, parseWavMetadata, prepareFlashTtsLeafTranscript, renderPromptTemplate, resampleWav16BitMono, resolveOksModelStack, resolveWorkspaceLocalePath, routeStageComputeWithDecision, saveWorkspaceLocale, selectGemini4TierModel, splitTtsTranscriptIntoSafeChunks, streamGemini4Interaction, supportsMidConversationSystemInput, sanitizeStyleForLockedVoice, unwrapUtteranceFinalParenthetical, verifyVoiceLockSampleLexicalIntegrity, wrapPcm16InWavHeader } from '../interactions/index.js';
-import { type OkfAdjudicationItem, appendBundleLog, applyIntermissionAdjudications, cleanGroundingLinks, curateOkfSources, decodeHtmlEntities, enrichBareDomainSourceTitle, extractHtmlModifiedFromSnippet, extractHtmlTitleFromSnippet, extractIntermissionAdjudications, extractPdfModifiedFromLatin1, findTrailingRelatedConceptsHeadingIndex, formatSourceUrlMiddleEllipsis, generateSourceSlugId, getCanonicalSourceDedupeKeys, getOkfTrustTier, healOrphanOkfFootnotes, inferSourceMimeTypeFromUrl, injectBidirectionalBundleLinks, inspectReferenceExtractionIntegrity, inspectSourceDomainProvenance, isDynamicClockEchoLastModified, isInternalConceptLinkBullet, isLowSignalGroundingUrl, isMultiRecordArchiveUrl, isOkfBlank, isOkfStale, isOkfStatusCurrent, isPdfBlockedByBrowserCsp, mergeConceptDocuments, mergeStage1PublicGapAddendum, normalizeCanonicalSourceUrl, normalizeHttpMimeType, normalizeOkfActor, normalizeOkfSources, normalizeOkfTags, parseOkfDocument, parseOkfTimestampMs, parsePdfDateToIso, regenerateBundleIndexes, resolveRedirect, sanitizeDominantScriptBpeOutliers, serializeOkfDocument, shouldUpgradeSourceTitle, stripTrailingEmptyCitationSection, stripTrailingPortalViewChrome, syncRunToBundle, transliterateNordicAscii, truncateSlugAtWordBoundary, validateOkfBundle } from '../okf/index.js';
+import { type OkfAdjudicationItem, appendBundleLog, applyIntermissionAdjudications, cleanGroundingLinks, curateOkfSources, decodeHtmlEntities, enrichBareDomainSourceTitle, extractHtmlModifiedFromSnippet, extractHtmlTitleFromSnippet, extractIntermissionAdjudications, extractPdfModifiedFromLatin1, findTrailingRelatedConceptsHeadingIndex, formatSourceUrlMiddleEllipsis, generateSourceSlugId, getCanonicalSourceDedupeKeys, getOkfTrustTier, healOrphanOkfFootnotes, inferSourceMimeTypeFromUrl, injectBidirectionalBundleLinks, inspectReferenceExtractionIntegrity, inspectSourceDomainProvenance, isDynamicClockEchoLastModified, isInternalConceptLinkBullet, isLowSignalGroundingUrl, isMultiRecordArchiveUrl, isOkfBlank, isOkfStale, isOkfStatusCurrent, isPdfBlockedByBrowserCsp, mergeConceptDocuments, mergeStage1PublicGapAddendum, normalizeCanonicalSourceUrl, normalizeHttpMimeType, normalizeOkfActor, normalizeOkfSources, normalizeOkfTags, parseOkfDocument, parseOkfTimestampMs, parsePdfDateToIso, regenerateBundleIndexes, resolveRedirect, sanitizeDominantScriptBpeOutliers, serializeOkfDocument, shouldUpgradeSourceTitle, stripTrailingEmptyCitationSection, stripTrailingPortalViewChrome, syncRunToBundle, transliterateNordicAscii, truncateSlugAtWordBoundary, unwrapFencedOkfFrontmatter, validateOkfBundle } from '../okf/index.js';
 import { OKF_VIZ_CSS, OKF_VIZ_JS, detectIcmDomainMode, detectIcmLanguage, generateBundleVisualization, walkBundleConcepts } from '../viz/index.js';
 import { A2UI_BASIC_CATALOG_ID, A2UI_ICM_CATALOG_ID, A2UI_PING_PONG_MAX_HEADER_SIZE, A2UI_STUDIO_CSS, A2UI_STUDIO_JS, type A2uiEnvelopeMessage, type A2uiUpdateComponentsMessage, type A2uiUpdateDataModelMessage, DEFAULT_MAX_ARTIFACT_AUDIO_BYTES, DEFAULT_TARGET_ARTIFACT_HTML_BYTES, cleanChecklistLabel, closeActiveA2uiPingPongListener, extractChecklistGroupsFromMarkdown, extractDiagramsFromMarkdown, generateA2uiSurface, hasAntigravityBrowserCapability, isAllowedA2uiMediaUrl, normalizeStage2ForA2ui, normalizeVerdictStatus, setJsonPointer, startA2uiPingPongListener, syncA2uiToArtifactDir, validateA2uiSurfaceMessages } from '../a2ui/index.js';
 import { checkOkfBundleDrift, checkUpstreamSpecs, computeNormalizedSourceSha256, formatIcmPipelineStatus, formatOkfBundleDrift, getIcmPipelineStatus, getOkfBundleInventory, validateIcmWorkspace } from '../ops/index.js';
-import { type VerifyOkfOptions, buildDefaultVoiceLockPrompt, buildStage2AdjudicationsPreamble, classifyBlockRegisterHeuristic, directSemanticDualVoiceAssignment, enforceSemanticDualVoiceSlotBalance, ensureWorkspaceLocaleConfig, extractAttestedDottedAbbreviations, loadWorkspaceLayers, loadWorkspaceLayersWithDecisionRanking, mergeConsecutiveSpeakerTurns, prepareTextForStudioTts, resolveDownstreamRunId, resolveStage1PublicGapsFlow, resolveStage4LanguageCode, resolveStage4VoiceDesignPrompt, runStage1Flow, runStage2Flow, runStage3Flow, runStage4Flow, sanitizeSpokenJson, sanitizeTtsStyleInstruction, segmentStage4DialogueTurns, selectStage1GapCandidates, stripTrailingJsonDelimiterLeak, verifyOkfConcept } from '../pipeline/index.js';
+import { type VerifyOkfOptions, buildDefaultVoiceLockPrompt, buildStage2AdjudicationsPreamble, classifyBlockRegisterHeuristic, directSemanticDualVoiceAssignment, enforceSemanticDualVoiceSlotBalance, ensureWorkspaceLocaleConfig, extractAttestedDottedAbbreviations, healTrailingUnclosedParenthesis, loadWorkspaceLayers, loadWorkspaceLayersWithDecisionRanking, mergeConsecutiveSpeakerTurns, prepareTextForStudioTts, resolveDownstreamRunId, resolveStage1PublicGapsFlow, resolveStage4LanguageCode, resolveStage4VoiceDesignPrompt, runStage1Flow, runStage2Flow, runStage3Flow, runStage4Flow, sanitizeSpokenJson, sanitizeTtsStyleInstruction, segmentStage4DialogueTurns, selectStage1GapCandidates, stripTrailingJsonDelimiterLeak, verifyOkfConcept } from '../pipeline/index.js';
 
 const NB_NO_TEST_LOCALE: Partial<IcmLocalePack> = {
   bcp47: 'nb-NO',
@@ -18099,6 +18099,82 @@ export async function runIcmSelfTests(): Promise<{ passed: number }> {
                       A2UI_STUDIO_JS.includes('<p class="a2ui-verdict-action">') &&
                       A2UI_STUDIO_JS.includes('attachDeepResearchCitations(\n        verdictRoot,'),
                     `P9.ax multi-run A2UI compilation mounts VerdictScorecard first on audit tab_overview while keeping sibling course tab_overview verdict-free and wiring per-paragraph Deep Research citation flip-downs across summary, scopeNote, finding, and action (multiVal=${JSON.stringify(multiVal.errors)}, sibVal=${JSON.stringify(sibVal.errors)})`
+                  );
+
+                  // Phase P9.ba: Fenced ```yaml frontmatter unwrapping, trailing unclosed `(` healing, and recursive sub-chunk retry budget
+                  const fencedStage1Output = [
+                    '```yaml',
+                    '---',
+                    'type: Regulatory Guide',
+                    'title: "Bryggen i Bergen — UNESCO Verdensarv"',
+                    'description: "Kunnskapsoversikt for Bryggen."',
+                    'tags: [bryggen, unesco]',
+                    'sources:',
+                    '  - id: riksantikvaren-bryggen',
+                    '    resource: https://riksantikvaren.no/bryggen',
+                    '    title: "Riksantikvaren — Bryggen"',
+                    '---',
+                    '```',
+                    '',
+                    '# Bryggen i Bergen',
+                    '',
+                    'Trehusene fra 1702 er vedtaksfredet[^riksantikvaren-bryggen].',
+                    '',
+                    '```mermaid',
+                    'flowchart LR',
+                    '  A["Bryggen (1702)"] --> B["Kulturlag"]',
+                    '```',
+                    '',
+                    '[^riksantikvaren-bryggen]: Riksantikvaren — Bryggen',
+                  ].join('\n');
+
+                  const unwrappedParsed = parseOkfDocument(fencedStage1Output);
+                  const cleanedFencedStage1 = await cleanGroundingLinks(fencedStage1Output, [], {
+                    generatedBy: 'icm-stage1/gemini-4-neon',
+                    generatedAt: '2026-12-17T06:07:19Z',
+                  });
+                  const postCleanParsed = parseOkfDocument(cleanedFencedStage1);
+
+                  const healedStage2Obj = sanitizeSpokenJson(
+                    {
+                      trainingModules: [
+                        {
+                          title: 'Kulturlag, grunnvannssikring og klimatilpasning (SuDS',
+                          diagram: 'flowchart LR\n A["Node (1)"] --> B',
+                        },
+                      ],
+                      quiz: [
+                        {
+                          options: [
+                            'Vestland fylkeskommune behandler dispensasjon (§ 15a), mens Riksantikvaren avgjør i middelalderbyen (§ 8',
+                            'a) Første svaralternativ uten åpningsparentes',
+                          ],
+                        },
+                      ],
+                    },
+                    new Set(['riksantikvaren-bryggen'])
+                  );
+
+                  assert(
+                    unwrapFencedOkfFrontmatter(fencedStage1Output).startsWith('---\ntype: Regulatory Guide') &&
+                      unwrappedParsed.hasFrontmatter === true &&
+                      Array.isArray(unwrappedParsed.frontmatter.sources) &&
+                      unwrappedParsed.frontmatter.sources.length === 1 &&
+                      unwrappedParsed.body.includes('```mermaid') &&
+                      Array.isArray(postCleanParsed.frontmatter.sources) &&
+                      postCleanParsed.frontmatter.sources.length === 1 &&
+                      postCleanParsed.body.includes('[^riksantikvaren-bryggen]') &&
+                      !postCleanParsed.body.includes('```yaml') &&
+                      postCleanParsed.body.includes('```mermaid') &&
+                      healTrailingUnclosedParenthesis('Kulturlag og klimatilpasning (SuDS') ===
+                        'Kulturlag og klimatilpasning (SuDS)' &&
+                      healTrailingUnclosedParenthesis('tekst (§ 8[^riksantikvaren-bryggen]') ===
+                        'tekst (§ 8)[^riksantikvaren-bryggen]' &&
+                      healedStage2Obj.trainingModules[0].title ===
+                        'Kulturlag, grunnvannssikring og klimatilpasning (SuDS)' &&
+                      healedStage2Obj.quiz[0].options[0].endsWith('(§ 8)') &&
+                      healedStage2Obj.quiz[0].options[1] === 'a) Første svaralternativ uten åpningsparentes',
+                    'P9.ba unwraps ```yaml fenced Stage 1 frontmatter without losing sources[] or inline [^id] footnotes or swallowing ```mermaid blocks, and heals trailing dropped `)` in Stage 2 JSON strings'
                   );
                 }
               }

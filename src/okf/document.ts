@@ -298,12 +298,61 @@ function matchYamlKeyValue(text: string): { key: string; rest: string } | null {
 }
 
 /**
+ * Unwraps leading ```yaml / ```yml fenced OKF frontmatter (e.g. when a model outputs
+ * ` ```yaml\n---\ntype: ...\n---\n```\n\n# Body` or ` ```yaml\ntype: ...\nsources: ...\n```\n\n# Body`)
+ * as well as an outer ` ```markdown ... ``` ` wrapper around an OKF document, without greedily
+ * swallowing trailing ` ```mermaid ` fences in the Markdown body.
+ */
+export function unwrapFencedOkfFrontmatter(text: string): string {
+  let clean = text.startsWith('\uFEFF') ? text.slice(1) : text;
+  if (!clean) return clean;
+
+  // 1. If the entire document is wrapped in a single outer ```markdown / ```md / ```okf fence
+  const outerMdMatch = clean.match(/^\s*```(?:markdown|md|okf)[ \t]*\r?\n([\s\S]*?)\r?\n```[ \t]*$/i);
+  if (outerMdMatch) {
+    const candidateInner = outerMdMatch[1];
+    // Only unwrap if inner starts with OKF frontmatter (or fenced yaml frontmatter) and has balanced inner fences
+    if (/^\s*(?:---[ \t]*(?:\r?\n|$)|```(?:yaml|yml)[ \t]*\r?\n)/i.test(candidateInner)) {
+      const innerFenceLines = (candidateInner.match(/^[ \t]*```/gm) || []).length;
+      if (innerFenceLines % 2 === 0) {
+        clean = candidateInner;
+      }
+    }
+  }
+
+  // 2. If the leading frontmatter block itself was wrapped in ```yaml ... ``` (followed by the Markdown body)
+  const leadingYamlFence = clean.match(
+    /^\s*```(?:yaml|yml)[ \t]*\r?\n([\s\S]*?)\r?\n```[ \t]*(?:\r?\n([\s\S]*))?$/i
+  );
+  if (leadingYamlFence) {
+    const yamlBlockRaw = leadingYamlFence[1].trim();
+    const restBody = leadingYamlFence[2] ?? '';
+    const strippedDelims = yamlBlockRaw
+      .replace(/^---[ \t]*\r?\n/, '')
+      .replace(/\r?\n---[ \t]*$/, '')
+      .trim();
+    const looksLikeOkfYaml =
+      !/^[ \t]*(?:```|#{1,6}\s+\S)/m.test(strippedDelims) &&
+      /^(?:okf_version|type|title|description|status|tags|sources|generated|verified|stale_after)\s*:/m.test(
+        strippedDelims
+      );
+    if (looksLikeOkfYaml) {
+      clean = restBody
+        ? `---\n${strippedDelims}\n---\n${restBody.startsWith('\n') ? restBody : `\n${restBody}`}`
+        : `---\n${strippedDelims}\n---`;
+    }
+  }
+
+  return clean;
+}
+
+/**
  * Zero-dependency OKF v0.3 YAML frontmatter + Markdown body parser.
  * Supports block mappings, block sequences, flow sequences/mappings, YAML 1.2 block scalars (`|` and `>`),
  * plain multi-line scalars, rejects duplicate mapping keys (`SPEC.md` §4), and leaves RFC 3339 timestamps as exact strings per SPEC.md §5.
  */
 export function parseOkfDocument(text: string): OKFDocument {
-  const cleanText = text.startsWith('\uFEFF') ? text.slice(1) : text;
+  const cleanText = unwrapFencedOkfFrontmatter(text);
   const lines = cleanText.split(/\r?\n/);
   if (lines.length === 0 || lines[0].trim() !== '---') {
     return { frontmatter: {}, body: cleanText, hasFrontmatter: false };

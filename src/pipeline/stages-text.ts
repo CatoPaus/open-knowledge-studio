@@ -2015,6 +2015,31 @@ export function stripTrailingJsonDelimiterLeak(text: string): string {
 }
 
 /**
+ * Heals a dropped closing `)` on a single-line Stage 2 string when structured-JSON decoding omits
+ * the final `)` of a short trailing parenthetical qualifier (such as `"...klimatilpasning (SuDS"`
+ * or `"...i middelalderbyen (§ 8"`), without altering multi-line diagrams, numbered lists, or emoticons.
+ */
+export function healTrailingUnclosedParenthesis(text: string): string {
+  if (!text || /[\r\n]/.test(text)) return text;
+  const openCount = (text.match(/\(/g) || []).length;
+  const closeCount = (text.match(/\)/g) || []).length;
+  if (openCount !== closeCount + 1) return text;
+  const tailMatch = text.match(
+    /^(.*\(\s*(?:[\p{L}\p{N}§]|[\p{L}\p{N}§][^()\r\n]{0,34}?[\p{L}\p{N}%°²³]))((?:\[\^[A-Za-z0-9_\-]+\])*)$/u
+  );
+  if (!tailMatch) return text;
+  return `${tailMatch[1]})${tailMatch[2]}`;
+}
+
+const DIAGRAM_SCHEMA_KEYS = new Set([
+  'diagram',
+  'overviewdiagram',
+  'flowdiagram',
+  'architecturediagram',
+  'mermaid',
+]);
+
+/**
  * Recursively applies `sanitizeSpokenScript()` across all string values in a parsed Stage 2 JSON
  * payload. When `allowedSourceIds` is provided, keeps verified Stage 1 `[^id]` citations on prose
  * and explanation fields while keeping titles, Stage 3 visual prompts, quiz options, and explicit
@@ -2033,10 +2058,13 @@ export function sanitizeSpokenJson<T>(
 
   if (typeof value === 'string') {
     const sanitized = sanitizeSpokenScript(value, effectiveIds, effectiveUrlMap);
-    const finalized =
+    const stripped =
       keyLower && STAGE2_HEADING_ARTIFACT_KEYS.has(keyLower)
         ? stripTrailingJsonDelimiterLeak(sanitized)
         : sanitized;
+    const finalized = DIAGRAM_SCHEMA_KEYS.has(keyLower)
+      ? stripped
+      : healTrailingUnclosedParenthesis(stripped);
     return finalized as unknown as T;
   }
   if (Array.isArray(value)) {
