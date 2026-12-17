@@ -383,22 +383,39 @@ export async function deleteStoredVoice(voiceId: string): Promise<boolean> {
 }
 
 /**
- * Condenses a multi-clause Voice Design prompt to its core immutable vocal-timbre and speaking-language
- * clause (`<= 160` chars) when retrying `CreateVoice` after a non-target-language `sample_audio` preview.
+ * Condenses a multi-clause Voice Design prompt to its core immutable vocal-timbre, speaking-language,
+ * and verbatim-articulation sentence when retrying `CreateVoice` after a rejected `sample_audio` preview.
+ * Preserves complete single-sentence persona prompts (`<= 210` chars without trailing subordinate clauses)
+ * so coordinate-adjective commas (e.g. `"presis, ordrett artikulasjon"`) are never split mid-phrase.
  */
 export function condenseVoiceDesignPromptForRetry(promptInput: string): string {
   const normalized = String(promptInput || '').trim().replace(/\s+/g, ' ');
   if (normalized.length <= 150) return normalized;
   const firstSentence = normalized.split(/(?<=[.!?])\s+/)[0] || normalized;
-  if (firstSentence.length <= 150) return firstSentence;
-  const clauses = firstSentence.split(/\s*[,;–—]\s*/).filter(Boolean);
+  const strippedSubordinate = firstSentence
+    .replace(
+      /\s*(?:[;–—]\s*.+|,\s+(?:og\s+som|som\s+i\s+tillegg|which\b|who\s+also\b|while\s+also\b|and\s+who\b|und\s+der\b|und\s+die\b|et\s+qui\b).+)$/i,
+      ''
+    )
+    .replace(/[,;:\s]+$/, '');
+  const firstWithoutTerminalPunct = firstSentence.replace(/[.!?]+$/, '');
+  const strippedWithoutTerminalPunct = strippedSubordinate.replace(/[.!?]+$/, '');
+  const candidateSentence = `${strippedWithoutTerminalPunct}.`;
+  if (
+    candidateSentence.length <= 210 &&
+    strippedWithoutTerminalPunct === firstWithoutTerminalPunct
+  ) {
+    return candidateSentence;
+  }
+  if (candidateSentence.length <= 155) return candidateSentence;
+  const clauses = strippedSubordinate.split(/\s*[,;–—]\s*/).filter(Boolean);
   let acc = '';
   for (const cl of clauses) {
     const next = acc ? `${acc}, ${cl}` : cl;
     if (next.length > 155 && acc.length >= 60) break;
     acc = next;
   }
-  const trimmed = (acc || firstSentence.slice(0, 155)).replace(/[,;:\s]+$/, '');
+  const trimmed = (acc || strippedSubordinate.slice(0, 155)).replace(/[,;:\s]+$/, '');
   return /[.!?]$/.test(trimmed) ? trimmed : `${trimmed}.`;
 }
 
@@ -550,7 +567,7 @@ export function computeVoiceLockFingerprint(input: {
     baseVoice: input.baseVoice.trim().toLowerCase(),
     languageCode: normLang,
     voiceDesignPrompt: input.voiceDesignPrompt.trim().replace(/\s+/g, ' '),
-    ...(isNonEnglishPrebuilt ? { nativeSampleConditioning: 'v4-pcm-lexical-qa' } : {}),
+    ...(isNonEnglishPrebuilt ? { nativeSampleConditioning: 'v5-formal-verbatim-qa' } : {}),
   });
   return crypto.createHash('sha256').update(canonical).digest('hex').slice(0, 16);
 }
@@ -592,9 +609,9 @@ export function buildVoiceLockQaSpec(input: {
         ? {
             matchesRequestedDialectAndStandard: {
               type: 'noul',
-              instructions: `Does the speaker's accent, phonology (including rhotic realization and vowel quality), and word morphology in this audio preview conform to the specific standard broadcast pronunciation and language variety requested in the Voice Design persona ("${persona}") for ${lang}, rather than drifting into an unrequested regional dialect, colloquial dialectal verb/noun contractions, or an alternate national language standard?`,
-              trueDescription: `The speaker uses the standard broadcast accent, phonology, and formal word morphology requested in the Voice Design persona for ${lang}, without unrequested regional dialect markers or alternate-standard word forms.`,
-              falseDescription: `The speaker uses a noticeably different regional accent or dialect than requested in the Voice Design persona (such as uvular/guttural rhotics or colloquial regional verb/noun contractions when an eastern/standard broadcast variety was requested, or vice versa), or substitutes word forms from an alternate language standard.`,
+              instructions: `Does the speaker's accent, phonology (including rhotic realization and vowel quality), word morphology, and speaking register in this audio preview conform to the formal studio broadcast pronunciation and standard language variety requested in the Voice Design persona ("${persona}") for ${lang}, rather than drifting into an unrequested regional dialect, casual conversational filler monologue, colloquial spoken verb/noun contractions, or an alternate national language standard?`,
+              trueDescription: `The speaker uses the formal broadcast register, standard accent, phonology, and word-exact morphology requested in the Voice Design persona for ${lang}, without unrequested regional dialect markers, casual colloquial contractions, or alternate-standard word forms.`,
+              falseDescription: `The speaker uses a noticeably different regional accent or dialect than requested in the Voice Design persona, slips into casual conversational register with colloquial spoken noun/verb contractions or filler disfluencies, or substitutes word forms from an alternate language standard.`,
             },
           }
         : {}),
@@ -636,10 +653,11 @@ export function evaluateVoiceLockQaAnswers(
 }
 
 /**
- * Blind verbatim lexical & sentence-completion verification on a `/v1beta/voices` (`CreateVoice`)
+ * Blind verbatim lexical, register & sentence-completion verification on a `/v1beta/voices` (`CreateVoice`)
  * `sample_audio` conditioning clip (`~1,400–2,200` tokens once per workspace voice lock via
- * `stack.standardModel` `LOW`). Catches invented gibberish pseudo-words and mid-word ending cutoffs
- * that coarse `0`-output-token audio classifiers can miss.
+ * `stack.standardModel` `LOW`). Catches invented gibberish pseudo-words, colloquial/dialectal
+ * contractions in `sample_audio` that would condition downstream TTS turns away from formal orthography,
+ * and mid-word ending cutoffs that coarse `0`-output-token audio classifiers can miss.
  */
 export async function verifyVoiceLockSampleLexicalIntegrity(options: {
   sampleAudioBuffer: Buffer;
@@ -649,6 +667,7 @@ export async function verifyVoiceLockSampleLexicalIntegrity(options: {
   accepted: boolean;
   transcript: string;
   hasInventedOrGarbledWords: boolean;
+  hasColloquialOrDialectalContractions: boolean;
   isCutOffMidWordAtEnd: boolean;
   usage: InteractionUsageTelemetry;
 }> {
@@ -668,7 +687,7 @@ export async function verifyVoiceLockSampleLexicalIntegrity(options: {
             },
             {
               type: 'text',
-              text: `Target BCP-47 speech locale: ${lang}. Transcribe this voice-design reference audio strictly as pronounced (do NOT auto-correct non-existent gibberish pseudo-words or cut-off final words). Set matchesTargetLanguage=true if spoken intelligibly in ${lang}, hasInventedOrGarbledWords=true if the speaker utters any non-existent gibberish pseudo-words or garbled syllables that are not real words in ${lang}, and isCutOffMidWordAtEnd=true if the audio abruptly cuts off mid-word at the very end.`,
+              text: `Target BCP-47 speech locale: ${lang}. Transcribe this voice-design reference audio strictly as pronounced (do NOT auto-correct non-existent gibberish pseudo-words, colloquial spoken contractions, dialectal word-ending variants, or cut-off final words). Set matchesTargetLanguage=true if spoken intelligibly in ${lang}, hasInventedOrGarbledWords=true if the speaker utters any non-existent gibberish pseudo-words or garbled/mispronounced words that are not valid words in ${lang}, hasColloquialOrDialectalContractions=true if the speaker uses informal colloquial contractions, spoken-only dialectal/radical word forms, or hesitant filler disfluencies inconsistent with formal standard broadcast reading in ${lang}, and isCutOffMidWordAtEnd=true if the audio abruptly cuts off mid-word at the very end.`,
             },
           ],
         },
@@ -682,12 +701,14 @@ export async function verifyVoiceLockSampleLexicalIntegrity(options: {
           transcript: { type: 'string' },
           matchesTargetLanguage: { type: 'boolean' },
           hasInventedOrGarbledWords: { type: 'boolean' },
+          hasColloquialOrDialectalContractions: { type: 'boolean' },
           isCutOffMidWordAtEnd: { type: 'boolean' },
         },
         required: [
           'transcript',
           'matchesTargetLanguage',
           'hasInventedOrGarbledWords',
+          'hasColloquialOrDialectalContractions',
           'isCutOffMidWordAtEnd',
         ],
       },
@@ -699,15 +720,18 @@ export async function verifyVoiceLockSampleLexicalIntegrity(options: {
     transcript?: string;
     matchesTargetLanguage?: boolean;
     hasInventedOrGarbledWords?: boolean;
+    hasColloquialOrDialectalContractions?: boolean;
     isCutOffMidWordAtEnd?: boolean;
   };
   const matchesLang = parsed.matchesTargetLanguage !== false;
   const hasInvented = Boolean(parsed.hasInventedOrGarbledWords);
+  const hasColloquial = Boolean(parsed.hasColloquialOrDialectalContractions);
   const isCutOff = Boolean(parsed.isCutOffMidWordAtEnd);
   return {
-    accepted: matchesLang && !hasInvented && !isCutOff,
+    accepted: matchesLang && !hasInvented && !hasColloquial && !isCutOff,
     transcript: String(parsed.transcript || '').trim(),
     hasInventedOrGarbledWords: hasInvented,
+    hasColloquialOrDialectalContractions: hasColloquial,
     isCutOffMidWordAtEnd: isCutOff,
     usage: result.usage,
   };
@@ -878,9 +902,11 @@ export async function ensureWorkspaceLockedVoice(options: {
         if (!lexVerdict.accepted) {
           const lexReason = lexVerdict.hasInventedOrGarbledWords
             ? 'sample_audio uttered invented pseudo-words or garbled syllables'
-            : lexVerdict.isCutOffMidWordAtEnd
-              ? 'sample_audio cut off mid-word at sentence end'
-              : `sample_audio did not match "${options.languageCode}"`;
+            : lexVerdict.hasColloquialOrDialectalContractions
+              ? 'sample_audio slipped into colloquial contractions or informal dialectal register'
+              : lexVerdict.isCutOffMidWordAtEnd
+                ? 'sample_audio cut off mid-word at sentence end'
+                : `sample_audio did not match "${options.languageCode}"`;
           console.warn(
             `[Voices API Lexical Gate]: Rejected voice "${created.id}" (attempt ${gateAttempt}/${maxGateAttempts}: ${lexReason}) — deleting and ${gateAttempt < maxGateAttempts ? 'retrying' : 'falling back to prebuilt voice'}...`
           );
@@ -1167,6 +1193,15 @@ export function buildTtsSegmentAudioQaSpec(input: {
         falseDescription:
           'Smooth, steady studio vocal phonation and clear target-language pronunciation throughout the segment.',
       },
+      has_orthographic_or_morphological_drift: {
+        type: 'noul',
+        instructions:
+          'Normal spoken verbalization of digits, dates, decimals, and acronyms is expected and valid — evaluating strictly lexical words, proper nouns, and grammatical suffixes, does the speaker alter written word forms, proper-noun endings, or grammatical suffixes from the expected verbatim transcript into colloquial contractions, regional dialectal inflections, or alternate-standard word variants instead of pronouncing the exact written words verbatim?',
+        trueDescription:
+          'The speaker audibly substitutes colloquial contractions, regional dialectal word endings, or altered proper-noun/grammatical suffixes that differ from the exact written lexical word forms in the expected transcript.',
+        falseDescription:
+          'Every lexical word, proper noun, and grammatical word ending is pronounced faithfully according to its exact written form in the expected verbatim transcript.',
+      },
     },
   };
 }
@@ -1183,6 +1218,7 @@ export function evaluateTtsSegmentAudioQaAnswers(
   hallucinatedNoul: number;
   clippedNoul: number;
   glitchNoul: number;
+  orthographicDriftNoul: number;
   reasons: string[];
 } {
   const hallucinatedNoul =
@@ -1197,7 +1233,16 @@ export function evaluateTtsSegmentAudioQaAnswers(
     typeof answers?.has_severe_vocal_glitch_or_mispronunciation?.noul === 'number'
       ? answers.has_severe_vocal_glitch_or_mispronunciation.noul
       : 0;
-  const maxDefectNoul = Math.max(hallucinatedNoul, clippedNoul, glitchNoul);
+  const orthographicDriftNoul =
+    typeof answers?.has_orthographic_or_morphological_drift?.noul === 'number'
+      ? answers.has_orthographic_or_morphological_drift.noul
+      : 0;
+  const maxDefectNoul = Math.max(
+    hallucinatedNoul,
+    clippedNoul,
+    glitchNoul,
+    orthographicDriftNoul
+  );
   const reasons: string[] = [];
   if (hallucinatedNoul >= defectThreshold) {
     reasons.push(`hallucinated=${hallucinatedNoul.toFixed(2)}`);
@@ -1208,12 +1253,16 @@ export function evaluateTtsSegmentAudioQaAnswers(
   if (glitchNoul >= defectThreshold) {
     reasons.push(`glitch=${glitchNoul.toFixed(2)}`);
   }
+  if (orthographicDriftNoul >= defectThreshold) {
+    reasons.push(`orthographic_drift=${orthographicDriftNoul.toFixed(2)}`);
+  }
   return {
     passed: maxDefectNoul < defectThreshold,
     maxDefectNoul,
     hallucinatedNoul,
     clippedNoul,
     glitchNoul,
+    orthographicDriftNoul,
     reasons,
   };
 }
@@ -2103,6 +2152,26 @@ export async function generateFlashTtsAudioInteraction(
         if (clippedScore >= defectThreshold) {
           const splitRecovered = await trySplitAndStitchOnClippedDefect(verdict.reasons.join(', '));
           if (splitRecovered) return splitRecovered;
+        }
+        if (verdict.orthographicDriftNoul >= defectThreshold) {
+          for (const part of contentParts) {
+            if (!part || typeof part !== 'object') continue;
+            const anns = Array.isArray(part.annotations) ? part.annotations : [];
+            const metaAnn = anns.find((a: any) => a && a.type === 'speech_metadata');
+            if (metaAnn) {
+              const curStyle = String(metaAnn.style || '').trim();
+              if (!curStyle) {
+                metaAnn.style = DEFAULT_LOCKED_VOICE_VERBATIM_STYLE;
+              } else if (!curStyle.toLowerCase().includes('verbatim')) {
+                metaAnn.style = `${curStyle}; ${DEFAULT_LOCKED_VOICE_VERBATIM_STYLE}`;
+              }
+            } else {
+              part.annotations = [
+                ...anns,
+                { type: 'speech_metadata', style: DEFAULT_LOCKED_VOICE_VERBATIM_STYLE },
+              ];
+            }
+          }
         }
         qaRetriesUsed++;
         console.warn(

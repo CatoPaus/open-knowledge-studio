@@ -14393,7 +14393,7 @@ export async function runIcmSelfTests(): Promise<{ passed: number }> {
         sanitizeStyleForLockedVoice(DEFAULT_LOCKED_VOICE_VERBATIM_STYLE) ===
           DEFAULT_LOCKED_VOICE_VERBATIM_STYLE &&
           capturedStage4Styles.length === 3 &&
-          capturedStage4Styles.every((st) => st === null) &&
+          capturedStage4Styles.every((st) => st === DEFAULT_LOCKED_VOICE_VERBATIM_STYLE) &&
           p9uCandidates0.length === 4 &&
           p9uCandidates0[0]?.kind === 'select-value' &&
           p9uCandidates0[1]?.kind === 'select-value' &&
@@ -14412,7 +14412,7 @@ export async function runIcmSelfTests(): Promise<{ passed: number }> {
           pass2Merged.markdown.includes('[^dsb-norms]: National Safety Directorate') &&
           pass2Merged.markdown.includes('[^national-dir]: National Kindergarten Directory') &&
           !pass2Merged.markdown.includes('[SELECT:'),
-        `P9.u omits synthetic English style meta-instructions on custom locked-voice Stage 4 turns per Voice Design docs, includes select-value conflicts in gap candidates, matches [SELECT:...] option values with note preservation, and preserves prior gap-addendum bullets across incremental --resolve-gaps runs (styles=${JSON.stringify(capturedStage4Styles)}, adjs2=${JSON.stringify(p9uAdjs2)})`
+        `P9.u attaches DEFAULT_LOCKED_VOICE_VERBATIM_STYLE on non-English Stage 4 synthesis turns to prevent colloquial/regional morphological drift, includes select-value conflicts in gap candidates, matches [SELECT:...] option values with note preservation, and preserves prior gap-addendum bullets across incremental --resolve-gaps runs (styles=${JSON.stringify(capturedStage4Styles)}, adjs2=${JSON.stringify(p9uAdjs2)})`
       );
     }
 
@@ -18631,6 +18631,219 @@ export async function runIcmSelfTests(): Promise<{ passed: number }> {
                       !deepMergeOut.markdown.includes('uncited-child'),
                     'P9.bd enforces X-OKS-W03/X-OKS-W04 reference extraction guards, fuzzy-matches adjudication slugs, and executes domain-agnostic RFC 9309 robots.txt + 1-hop JSON/HTML/PDF source & media graph traversal with zero hardcoded domains'
                   );
+
+                  // Phase P9.be: Verbatim Orthography & Morphological Drift Hardening in Stage 4 TTS & Voice Lock
+                  {
+                    const singleSentencePersona =
+                      'En varm, tydelig og betryggende kvinnelig studioformidler i 30-årene som snakker norsk bokmål med standard østnorsk uttale og presis, ordrett artikulasjon i et jevnt, naturlig tempo uten nøling.';
+                    const preservedRetryPrompt =
+                      condenseVoiceDesignPromptForRetry(singleSentencePersona);
+                    const fpNb = computeVoiceLockFingerprint({
+                      model: GEMINI_FLASH_TTS_MODEL,
+                      baseVoice: 'Sulafat',
+                      languageCode: 'nb-NO',
+                      voiceDesignPrompt: singleSentencePersona,
+                    });
+
+                    const morphQaSpec = buildTtsSegmentAudioQaSpec({
+                      expectedTranscript: 'Under bygningene i sentrum ligger nøkkelen til stabiliteten.',
+                      languageCode: 'nb-NO',
+                    });
+                    const morphQaFail = evaluateTtsSegmentAudioQaAnswers({
+                      has_unscripted_or_hallucinated_speech: { noul: 0.03 },
+                      has_clipped_or_truncated_speech: { noul: 0.08 },
+                      has_severe_vocal_glitch_or_mispronunciation: { noul: 0.06 },
+                      has_orthographic_or_morphological_drift: { noul: 0.97 },
+                    });
+                    const morphQaPass = evaluateTtsSegmentAudioQaAnswers({
+                      has_unscripted_or_hallucinated_speech: { noul: 0.02 },
+                      has_clipped_or_truncated_speech: { noul: 0.05 },
+                      has_severe_vocal_glitch_or_mispronunciation: { noul: 0.04 },
+                      has_orthographic_or_morphological_drift: { noul: 0.11 },
+                    });
+
+                    const tmpP9beDir = fs.mkdtempSync(path.join(os.tmpdir(), 'icm-p9be-'));
+                    const origFetchP9be = globalThis.fetch;
+                    const origKeyP9be = process.env.GEMINI_API_KEY;
+                    process.env.GEMINI_API_KEY = 'test-p9be-key';
+                    const cleanTonePcm = Buffer.alloc(4800, 0);
+                    const cleanSampleWav = wrapPcm16InWavHeader(cleanTonePcm, 24000, 1);
+                    const deletedColloquialVoices: string[] = [];
+                    let createColloquialCalls = 0;
+                    let lexColloquialCalls = 0;
+                    let lockedFormalRes: Awaited<ReturnType<typeof ensureWorkspaceLockedVoice>> | undefined;
+                    const capturedRetryStyles: Array<string | null> = [];
+                    let driftTtsCalls = 0;
+                    let driftQaCalls = 0;
+                    let driftRetryRes: Awaited<ReturnType<typeof generateFlashTtsAudioInteraction>> | undefined;
+
+                    try {
+                      globalThis.fetch = (async (reqUrl: RequestInfo | URL, reqInit?: RequestInit) => {
+                        const u = String(reqUrl);
+                        const m = (reqInit?.method || 'GET').toUpperCase();
+                        if (u === VOICES_API_URL && m === 'POST') {
+                          createColloquialCalls++;
+                          return new Response(
+                            JSON.stringify({
+                              id: `voice_p9be_lock${createColloquialCalls}`,
+                              display_name: 'Sulafat (nb-NO Studio Lock)',
+                              language_code: 'nb-NO',
+                              sample_audio: {
+                                mime_type: 'audio/wav',
+                                data: cleanSampleWav.toString('base64'),
+                              },
+                              usage: { total_input_tokens: 70, total_output_tokens: 50, total_tokens: 120 },
+                            }),
+                            { status: 200, headers: { 'content-type': 'application/json' } }
+                          );
+                        }
+                        if (u.startsWith(`${VOICES_API_URL}/voice_p9be_lock`) && m === 'DELETE') {
+                          deletedColloquialVoices.push(u.slice(VOICES_API_URL.length + 1));
+                          return new Response('{}', {
+                            status: 200,
+                            headers: { 'content-type': 'application/json' },
+                          });
+                        }
+                        if (u === DECISIONS_API_URL && m === 'POST') {
+                          return new Response(
+                            JSON.stringify({
+                              model: GEMINI_DECISION_MODEL,
+                              answers: {
+                                matchesTargetLanguage: { noul: 0.98 },
+                                matchesRequestedDialectAndStandard: { noul: 0.89 },
+                                hasCleanLexicalAndVocalFidelity: { noul: 0.92 },
+                              },
+                              usage: { total_input_tokens: 80, total_output_tokens: 0, total_tokens: 80 },
+                            }),
+                            { status: 200, headers: { 'content-type': 'application/json' } }
+                          );
+                        }
+                        if (u === INTERACTIONS_API_URL && m === 'POST') {
+                          lexColloquialCalls++;
+                          const isColloquial = lexColloquialCalls === 1;
+                          const payload = JSON.stringify({
+                            transcript: isColloquial
+                              ? 'Sjøl om det føles sånn litt treg på måten.'
+                              : 'Dette er en tydelig og ordrett gjennomgang i standard studiotempo.',
+                            matchesTargetLanguage: true,
+                            hasInventedOrGarbledWords: false,
+                            hasColloquialOrDialectalContractions: isColloquial,
+                            isCutOffMidWordAtEnd: false,
+                          });
+                          const sse = `data: ${JSON.stringify({
+                            event_type: 'interaction.complete',
+                            interaction: {
+                              id: `lex_p9be_${lexColloquialCalls}`,
+                              status: 'completed',
+                              steps: [{ type: 'model_output', content: [{ type: 'text', text: payload }] }],
+                              usage: { total_input_tokens: 100, total_output_tokens: 25, total_tokens: 125 },
+                            },
+                          })}\n\n`;
+                          return new Response(sse, {
+                            status: 200,
+                            headers: { 'content-type': 'text/event-stream' },
+                          });
+                        }
+                        throw new Error(`Unexpected fetch in P9.be VoiceLock: ${m} ${u}`);
+                      }) as typeof fetch;
+
+                      lockedFormalRes = await ensureWorkspaceLockedVoice({
+                        locksFilePath: path.join(tmpP9beDir, 'voice_locks.json'),
+                        baseVoice: 'Sulafat',
+                        languageCode: 'nb-NO',
+                        voiceDesignPrompt: singleSentencePersona,
+                        verifySampleLanguage: true,
+                        verifySampleLexicalIntegrity: true,
+                        workspaceRoot: tmpP9beDir,
+                      });
+
+                      globalThis.fetch = (async (reqUrl: RequestInfo | URL, reqInit?: RequestInit) => {
+                        const u = String(reqUrl);
+                        if (u === INTERACTIONS_API_URL) {
+                          driftTtsCalls++;
+                          const parsed = JSON.parse(String(reqInit?.body || '{}'));
+                          const styleSeen = parsed?.input?.[0]?.content?.[0]?.annotations?.[0]?.style ?? null;
+                          capturedRetryStyles.push(styleSeen);
+                          return new Response(
+                            JSON.stringify({
+                              id: `tts_p9be_${driftTtsCalls}`,
+                              status: 'completed',
+                              steps: [
+                                {
+                                  type: 'model_output',
+                                  content: [
+                                    {
+                                      type: 'audio',
+                                      mime_type: 'audio/wav',
+                                      data: cleanSampleWav.toString('base64'),
+                                    },
+                                  ],
+                                },
+                              ],
+                              usage: { total_input_tokens: 30, total_output_tokens: 50, total_tokens: 80 },
+                            }),
+                            { status: 200, headers: { 'content-type': 'application/json' } }
+                          );
+                        }
+                        if (u === DECISIONS_API_URL) {
+                          driftQaCalls++;
+                          const driftScore = driftQaCalls === 1 ? 0.97 : 0.10;
+                          return new Response(
+                            JSON.stringify({
+                              model: GEMINI_DECISION_MODEL,
+                              answers: {
+                                has_unscripted_or_hallucinated_speech: { noul: 0.02 },
+                                has_clipped_or_truncated_speech: { noul: 0.04 },
+                                has_severe_vocal_glitch_or_mispronunciation: { noul: 0.05 },
+                                has_orthographic_or_morphological_drift: { noul: driftScore },
+                              },
+                              usage: { total_input_tokens: 65, total_output_tokens: 0, total_tokens: 65 },
+                            }),
+                            { status: 200, headers: { 'content-type': 'application/json' } }
+                          );
+                        }
+                        throw new Error(`Unexpected fetch in P9.be TTS: ${u}`);
+                      }) as typeof fetch;
+
+                      driftRetryRes = await generateFlashTtsAudioInteraction({
+                        transcriptText: 'Under bygningene i sentrum ligger nøkkelen til stabiliteten.',
+                        voice: 'Sulafat',
+                        languageCode: 'nb-NO',
+                        sampleRate: 24000,
+                        audioQa: {
+                          enabled: true,
+                          slotId: 'module_05',
+                          segmentIndex: 1,
+                          maxQaRetries: 2,
+                        },
+                      });
+                    } finally {
+                      globalThis.fetch = origFetchP9be;
+                      if (origKeyP9be === undefined) delete process.env.GEMINI_API_KEY;
+                      else process.env.GEMINI_API_KEY = origKeyP9be;
+                      fs.rmSync(tmpP9beDir, { recursive: true, force: true });
+                    }
+
+                    assert(
+                      preservedRetryPrompt === singleSentencePersona &&
+                        preservedRetryPrompt.includes('ordrett artikulasjon') &&
+                        fpNb.length === 16 &&
+                        Boolean(morphQaSpec.questions.has_orthographic_or_morphological_drift) &&
+                        morphQaFail.passed === false &&
+                        morphQaFail.orthographicDriftNoul === 0.97 &&
+                        morphQaFail.reasons.includes('orthographic_drift=0.97') &&
+                        morphQaPass.passed === true &&
+                        createColloquialCalls === 2 &&
+                        deletedColloquialVoices.join(',') === 'voice_p9be_lock1' &&
+                        lockedFormalRes?.voiceId === 'voice_p9be_lock2' &&
+                        driftTtsCalls === 2 &&
+                        driftQaCalls === 2 &&
+                        capturedRetryStyles[0] === null &&
+                        capturedRetryStyles[1] === DEFAULT_LOCKED_VOICE_VERBATIM_STYLE &&
+                        driftRetryRes?.qaTelemetry?.retriedSegments === 1,
+                      `P9.be preserves single-sentence verbatim articulation clauses in condenseVoiceDesignPromptForRetry, rejects colloquial sample_audio locks, detects orthographic/morphological word-ending drift in 04_audio_qa, and escalates DEFAULT_LOCKED_VOICE_VERBATIM_STYLE on retry (retryPrompt="${preservedRetryPrompt}", retryStyles=${JSON.stringify(capturedRetryStyles)})`
+                    );
+                  }
                 }
               }
             } finally {

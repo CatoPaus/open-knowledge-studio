@@ -1,7 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 
-import { DEFAULT_ICM_LOCALE, type DecisionQuestionSpec, type FlashTtsAudioQaTelemetry, type FlashTtsDialogueTurn, GEMINI_FLASH_TTS_MODEL, GEMINI_NANO_BANANA_MODEL, INTERACTIONS_API_URL, type InteractionUsageTelemetry, type IcmLocalePack, type NanoBananaReferenceImageInput, VOICES_API_URL, buildExternalHttpTtsUrl, detectMediaMimeAndExtension, ensureWorkspaceLockedVoice, evaluateDecisions, executeWithRetryAndFallback, generateExternalHttpTtsAudio, generateFlashTtsAudioInteraction, generateNanoBananaImageInteraction, getApiKey, getPrebuiltStudioVoiceProfile, inferBcp47LanguageCode, isCustomVoiceId, isGeminiTtsNativelySupported, isPrebuiltStudioVoiceName, loadStagePromptContract, loadWorkspaceLocale, normalizeBcp47Tag, parseWavMetadata, renderPromptTemplate, resolveOksModelStack, sanitizeStyleForLockedVoice } from '../interactions/index.js';
+import { DEFAULT_ICM_LOCALE, DEFAULT_LOCKED_VOICE_VERBATIM_STYLE, type DecisionQuestionSpec, type FlashTtsAudioQaTelemetry, type FlashTtsDialogueTurn, GEMINI_FLASH_TTS_MODEL, GEMINI_NANO_BANANA_MODEL, INTERACTIONS_API_URL, type InteractionUsageTelemetry, type IcmLocalePack, type NanoBananaReferenceImageInput, VOICES_API_URL, buildExternalHttpTtsUrl, detectMediaMimeAndExtension, ensureWorkspaceLockedVoice, evaluateDecisions, executeWithRetryAndFallback, generateExternalHttpTtsAudio, generateFlashTtsAudioInteraction, generateNanoBananaImageInteraction, getApiKey, getPrebuiltStudioVoiceProfile, inferBcp47LanguageCode, isCustomVoiceId, isGeminiTtsNativelySupported, isPrebuiltStudioVoiceName, loadStagePromptContract, loadWorkspaceLocale, normalizeBcp47Tag, parseWavMetadata, renderPromptTemplate, resolveOksModelStack, sanitizeStyleForLockedVoice } from '../interactions/index.js';
 import { alignSpanToSource, parseOkfDocument } from '../okf/index.js';
 import { detectIcmDomainMode } from '../viz/index.js';
 import { type NormalizedA2uiDialogueTurn, type NormalizedA2uiFlowDiagram, generateA2uiSurface, normalizeStage2ForA2ui } from '../a2ui/index.js';
@@ -2664,14 +2664,19 @@ export async function runStage4Flow(input: {
     if (isMultiSpeaker && v === secondaryVoice) return synthesisSecondaryVoice;
     return v;
   };
+  const isNonEnglishSynthesis = !/^en(?:-|$)/i.test(languageCode.trim());
   const resolveTurnStyleForSynthesis = (
     rawStyle: string | undefined,
     mappedVoice: string
   ): string | undefined => {
-    if (!isExternalHttpTts && isCustomVoiceId(mappedVoice)) {
-      return sanitizeStyleForLockedVoice(rawStyle) || undefined;
+    if (isExternalHttpTts) return rawStyle || undefined;
+    if (isCustomVoiceId(mappedVoice)) {
+      return (
+        sanitizeStyleForLockedVoice(rawStyle) ||
+        (isNonEnglishSynthesis ? DEFAULT_LOCKED_VOICE_VERBATIM_STYLE : undefined)
+      );
     }
-    return rawStyle || undefined;
+    return rawStyle || (isNonEnglishSynthesis ? DEFAULT_LOCKED_VOICE_VERBATIM_STYLE : undefined);
   };
   const stage4DecisionStack = resolveOksModelStack({ workspaceRoot: workspacePath });
   const wantsAudioQa =
