@@ -18332,6 +18332,305 @@ export async function runIcmSelfTests(): Promise<{ passed: number }> {
                       curatedAdjRej.markdown.includes('[^riksantikvaren-bryggen]'),
                     'P9.bb curateOkfSources strips un-replaced rejected [^id] and option.sourceIds from frontmatter x-okstudio-adjudications'
                   );
+
+                  // Phase P9.bd: X-OKS-W03 (XML/archive placeholder stub), X-OKS-W04 (unseparated DTM/DOM 0.00 m),
+                  // ICM-W108 (workspace MCP stdio fallback), fuzzy adjudication slug matching, and universal Top-Down Source & Media Graph Traversal (0 hardcoded domains)
+                  const stubRefCheck = inspectReferenceExtractionIntegrity({
+                    relPath: 'references/statute-archive-extract.md',
+                    type: 'Reference',
+                    title: 'Consolidated Public Statute Act',
+                    body: '# Consolidated Statute\n\n## Core Provisions[^statute-arch]\n\nText extracted from `acts/act-1978-050.xml`.\n\n[^statute-arch]: Public Archive',
+                    sources: [
+                      {
+                        id: 'statute-arch',
+                        resource: 'https://registry.example.org/public/statutes.tar.bz2#acts/act-1978-050.xml',
+                      },
+                    ],
+                  });
+                  const elevDupCheck = inspectReferenceExtractionIntegrity({
+                    relPath: 'references/site-elevation.md',
+                    type: 'Reference',
+                    title: 'Cadastral LiDAR Elevation Profile',
+                    body: '# Site Elevation\n\n- **DTM:** 1.57 m[^site-dtm]\n- **DOM:** 1.57 m[^site-dom]\n- **Roof Height (DOM − DTM):** 0.00 m[^site-dtm][^site-dom]\n\n[^site-dtm]: DTM\n[^site-dom]: DOM',
+                    sources: [
+                      {
+                        id: 'site-dtm',
+                        resource: 'https://elevation.example.org/v1/point?lat=60.397&lon=5.3245&layer=DTM',
+                      },
+                      {
+                        id: 'site-dom',
+                        resource: 'https://elevation.example.org/v1/point?lat=60.397&lon=5.3245&layer=DOM',
+                      },
+                    ],
+                  });
+                  const fuzzyAdjInput = [
+                    '---',
+                    'type: Regulatory Guide',
+                    'title: "Fuzzy Adjudication Matching Test"',
+                    'status: draft',
+                    'x-okstudio-adjudications:',
+                    '  - id: item-1-totalt-antall-fredede-bygninger',
+                    '    number: 1',
+                    '    kind: select-value',
+                    '    title: "Totalt antall fredede bygninger (58 vs. 61 vs. 62)"',
+                    '    status: open',
+                    '  - id: item-4-endelig-utfall-av-19',
+                    '    number: 4',
+                    '    kind: open-gap',
+                    '    title: "Endelig utfall av § 19-områdefredningen"',
+                    '    status: open',
+                    '  - id: item-5-tak-og-monehoyder-i-lidar',
+                    '    number: 5',
+                    '    kind: open-gap',
+                    '    title: "Tak- og mønehøyder i LiDAR-datasettet"',
+                    '    status: open',
+                    '---',
+                    'Brødtekst.',
+                  ].join('\n');
+                  const fuzzyAdjOut = applyIntermissionAdjudications(fuzzyAdjInput, {
+                    actor: 'human:Cato-Paus-Skrede',
+                    noteMap: { bygningstall: 'Bruk offisielt 61/62-tall med presisering.' },
+                    deferIds: ['omradefredning-vedtak', 'lidar-takhoyde'],
+                  });
+                  const {
+                    normalizeOpenMediaLicense: normLicP9bd,
+                  } = await import('../pipeline/open-media.js');
+                  const {
+                    evaluateRobotsPolicyForPath,
+                    extractLinksAndMediaFromHtml,
+                    extractLinksAndMediaFromJsonAst,
+                    parseRobotsTxtPolicy,
+                    traverseVerifiedSourceGraph,
+                  } = await import('../pipeline/source-traversal.js');
+                  const faltIDetFri = normLicP9bd({
+                    rawLicense: 'Falt i det fri. Bildet kan fritt gjengis.',
+                  });
+                  const compactSingleLineRobots = parseRobotsTxtPolicy('User-agent: * Disallow: /');
+                  const multiRuleRobots = parseRobotsTxtPolicy(
+                    'User-agent: *\nDisallow: /private/\nAllow: /private/open-report.pdf'
+                  );
+                  const astTraversalSample = extractLinksAndMediaFromJsonAst({
+                    root: {
+                      type: 'FeatureCollection',
+                      links: [
+                        {
+                          rel: 'self',
+                          title: 'Self Document',
+                          href: 'https://archive.example.org/api/items?f=json',
+                        },
+                      ],
+                      features: [
+                        {
+                          type: 'Feature',
+                          properties: {
+                            name: 'Tenement Structure 3A',
+                            detailRecordUrl: 'https://archive.example.org/records/87134',
+                          },
+                        },
+                      ],
+                      assets: {
+                        data: [
+                          {
+                            href: '/archives/open-photos/item-87134.info',
+                            doctype: 'image',
+                            previews: [
+                              {
+                                width: 1600,
+                                height: 1050,
+                                href: '/cache/item-87134-1600.jpg',
+                                square: false,
+                              },
+                            ],
+                            metadata: {
+                              titleField: { field: 'title', value: 'Timber Wharf Gable Façade' },
+                              creditField: { field: 'credit', value: 'Archival Survey, National Heritage Archive' },
+                              licenseField: { field: 'license', value: 'Falt i det fri. Bildet kan fritt gjengis.' },
+                            },
+                          },
+                        ],
+                      },
+                    },
+                    baseUrl: 'https://archive.example.org/api/items',
+                    parentTitle: 'Heritage Feature Collection',
+                    allowShareAlike: false,
+                    existingCanonicalUrls: new Set(),
+                  });
+                  const htmlTraversalSample = extractLinksAndMediaFromHtml({
+                    rawHtml: [
+                      '<!doctype html><html><head><title>Site Conservation Portal</title></head><body>',
+                      '<header><nav><a href="https://portal.example.org/menu/about">Ignore Menu</a></nav></header>',
+                      '<main>',
+                      '<p>Primary monitoring assessment for coastal timber foundations and groundwater retention.</p>',
+                      '<a href="/reports/2025/groundwater-vulnerability-assessment.pdf">Groundwater Vulnerability Report</a>',
+                      '<figure><img src="https://portal.example.org/media/wharf-elevation.jpg" width="1600" height="1000" alt="Coastal Timber Wharf Elevation">',
+                      '<figcaption>Photo: Elena Vance | License: CC BY 4.0</figcaption></figure>',
+                      '<figure><img src="https://portal.example.org/media/unlicensed-marketing.jpg" width="1600" height="1000" alt="Unlicensed Banner">',
+                      '<figcaption>Photo: Marketing Desk (All rights reserved)</figcaption></figure>',
+                      '</main></body></html>',
+                    ].join('\n'),
+                    baseUrl: 'https://portal.example.org/sites/coastal-wharf',
+                    parentTitle: 'Site Conservation Portal',
+                    allowShareAlike: false,
+                    existingCanonicalUrls: new Set(),
+                  });
+                  const origFetchP9bd = globalThis.fetch;
+                  const prevKeyP9bd = process.env.GEMINI_API_KEY;
+                  delete process.env.GEMINI_API_KEY;
+                  let liveTravReport: Awaited<ReturnType<typeof traverseVerifiedSourceGraph>> | null = null;
+                  try {
+                    globalThis.fetch = (async (reqUrl: string | URL) => {
+                      const u = String(reqUrl);
+                      if (u === 'https://blocked.example.org/robots.txt') {
+                        return new Response('User-agent: * Disallow: /', { status: 200 });
+                      }
+                      if (u.endsWith('/robots.txt')) {
+                        return new Response('', { status: 404 });
+                      }
+                      if (u === 'https://registry.example.org/api/site') {
+                        return new Response(
+                          JSON.stringify({
+                            title: 'Parent Registry Record',
+                            links: [
+                              { rel: 'next', href: 'https://registry.example.org/api/site?offset=15' },
+                            ],
+                            allowedChild: 'https://registry.example.org/api/site/technical-annex.json',
+                            extraChild1: 'https://registry.example.org/api/site/ignore-extra-1',
+                            extraChild2: 'https://registry.example.org/api/site/ignore-extra-2',
+                            blockedChild: 'https://blocked.example.org/internal/record.json',
+                          }),
+                          { status: 200, headers: { 'Content-Type': 'application/json' } }
+                        );
+                      }
+                      if (u === 'https://portal.example.org/overview') {
+                        return new Response(
+                          '<!doctype html><html><head><title>Portal Overview</title></head><body><main><p>Overview prose with substantive linked PDF assessment report.</p><a href="/docs/2026/impact-assessment.json">Impact Assessment Data</a></main></body></html>',
+                          { status: 200, headers: { 'Content-Type': 'text/html' } }
+                        );
+                      }
+                      if (u === 'https://portal.example.org/docs/2026/impact-assessment.json') {
+                        return new Response(
+                          JSON.stringify({
+                            assessmentYear: 2026,
+                            riskTier: 'low',
+                            bufferMeters: 120,
+                            assessmentAuthority: 'Coastal Heritage Conservation Agency',
+                          }),
+                          { status: 200, headers: { 'Content-Type': 'application/json' } }
+                        );
+                      }
+                      if (u === 'https://registry.example.org/api/site/technical-annex.json') {
+                        return new Response(
+                          JSON.stringify({
+                            monitoringDepthMeters: 4.2,
+                            piezometerCount: 18,
+                            inspectionStatus: 'compliant',
+                          }),
+                          { status: 200, headers: { 'Content-Type': 'application/json' } }
+                        );
+                      }
+                      return new Response('Not found', { status: 404 });
+                    }) as any;
+                    liveTravReport = await traverseVerifiedSourceGraph({
+                      workspaceRoot: p9aqTmp,
+                      topic: 'Groundwater Monitoring',
+                      maxLinksPerParent: 2,
+                      sources: [
+                        {
+                          id: 'parent-reg',
+                          resource: 'https://registry.example.org/api/site',
+                          title: 'Parent Registry Record',
+                          mime_type: 'application/json',
+                        },
+                        {
+                          id: 'portal-overview',
+                          resource: 'https://portal.example.org/overview',
+                          title: 'Portal Overview',
+                          mime_type: 'text/html',
+                        },
+                      ],
+                      mode: 'facts',
+                    });
+                  } finally {
+                    globalThis.fetch = origFetchP9bd;
+                    if (prevKeyP9bd !== undefined) process.env.GEMINI_API_KEY = prevKeyP9bd;
+                  }
+                  const deepMergeOut = mergeStage1PublicGapAddendum(
+                    [
+                      '---',
+                      'type: Regulatory Guide',
+                      'title: "Top-Level Summary"',
+                      'status: draft',
+                      'sources:',
+                      '  - id: parent-reg',
+                      '    resource: https://registry.example.org/api/site',
+                      '    title: "Parent Registry Record"',
+                      '---',
+                      '# Top-Level Summary\n\nInitial finding[^parent-reg].\n\n[^parent-reg]: Parent Registry Record',
+                    ].join('\n'),
+                    [
+                      '---',
+                      'type: Reference',
+                      'title: "Deepening Addendum"',
+                      'status: draft',
+                      'sources: []',
+                      '---',
+                      '- [DEEP:annex-src] **Piezometer Network:** Active monitoring covers 18 piezometers at 4.2 m depth[^annex-src].',
+                    ].join('\n'),
+                    [],
+                    'gemini-4-neon',
+                    '2026-12-17T11:00:00Z',
+                    [
+                      {
+                        id: 'annex-src',
+                        resource: 'https://registry.example.org/api/site/technical-annex.json',
+                        title: 'Technical Annex JSON',
+                        mime_type: 'application/json',
+                      },
+                      {
+                        id: 'uncited-child',
+                        resource: 'https://registry.example.org/api/site/unused.json',
+                        title: 'Uncited Child',
+                        mime_type: 'application/json',
+                      },
+                    ]
+                  );
+                  assert(
+                    stubRefCheck.stubBody === true &&
+                      elevDupCheck.unseparatedElevationLayers === true &&
+                      fuzzyAdjOut.items[0]?.status === 'resolved' &&
+                      fuzzyAdjOut.items[0]?.note?.includes('61/62') &&
+                      fuzzyAdjOut.items[1]?.status === 'check-later' &&
+                      fuzzyAdjOut.items[2]?.status === 'check-later' &&
+                      faltIDetFri.allowed === true &&
+                      faltIDetFri.canonicalLicense === 'Public Domain' &&
+                      faltIDetFri.isPublicDomain === true &&
+                      evaluateRobotsPolicyForPath(compactSingleLineRobots, '/api/record/1') === false &&
+                      evaluateRobotsPolicyForPath(multiRuleRobots, '/private/secret.html') === false &&
+                      evaluateRobotsPolicyForPath(multiRuleRobots, '/private/open-report.pdf') === true &&
+                      astTraversalSample.childLinks.length === 2 &&
+                      astTraversalSample.mediaCandidates.length === 1 &&
+                      astTraversalSample.mediaCandidates[0]?.license === 'Public Domain' &&
+                      astTraversalSample.mediaCandidates[0]?.downloadUrl ===
+                        'https://archive.example.org/cache/item-87134-1600.jpg' &&
+                      htmlTraversalSample.childLinks.length === 1 &&
+                      htmlTraversalSample.childLinks[0]?.url.endsWith(
+                        '/reports/2025/groundwater-vulnerability-assessment.pdf'
+                      ) &&
+                      htmlTraversalSample.mediaCandidates.length === 1 &&
+                      htmlTraversalSample.mediaCandidates[0]?.license === 'CC-BY-4.0' &&
+                      liveTravReport !== null &&
+                      liveTravReport.robotsBlockedUrls.includes(
+                        'https://blocked.example.org/internal/record.json'
+                      ) &&
+                      liveTravReport.traversedRecords.length === 2 &&
+                      liveTravReport.traversedRecords.some((r) => r.excerpt.includes('piezometerCount: 18')) &&
+                      liveTravReport.traversedRecords.some((r) => r.excerpt.includes('bufferMeters: 120')) &&
+                      deepMergeOut.deepFindingsCount === 1 &&
+                      deepMergeOut.addedSourcesCount === 1 &&
+                      deepMergeOut.markdown.includes('[^annex-src]') &&
+                      !deepMergeOut.markdown.includes('uncited-child'),
+                    'P9.bd enforces X-OKS-W03/X-OKS-W04 reference extraction guards, fuzzy-matches adjudication slugs, and executes domain-agnostic RFC 9309 robots.txt + 1-hop JSON/HTML/PDF source & media graph traversal with zero hardcoded domains'
+                  );
                 }
               }
             } finally {

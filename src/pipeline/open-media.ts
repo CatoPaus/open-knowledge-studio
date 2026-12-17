@@ -16,8 +16,12 @@ import {
   type VisualReferenceLicenseRecord,
   verifyVisualReferenceLicense,
 } from './stages-multimodal.js';
+import {
+  collectWorkspaceAndRunSources,
+  traverseVerifiedSourceGraph,
+} from './source-traversal.js';
 
-export type OpenMediaProviderId = 'commons' | 'openverse' | 'wms';
+export type OpenMediaProviderId = 'commons' | 'openverse' | 'wms' | 'source-graph';
 
 export interface OpenMediaLicenseInspection {
   allowed: boolean;
@@ -137,7 +141,7 @@ export function stripHtmlAndCleanCredit(rawHtml?: string): string {
     .replace(/\s+/g, ' ')
     .replace(/^[\s,;:|·–—-]+|[\s,;:|·–—-]+$/g, '')
     .trim();
-  if (/^(?:unknown|unknown author|n\/a|none|anonymous)$/i.test(text)) {
+  if (/^(?:unknown|unknown author|ukjent|n\/a|none|anonymous)$/i.test(text)) {
     return '';
   }
   return text.length > 140 ? `${text.slice(0, 137).trim()}...` : text;
@@ -256,7 +260,12 @@ export function normalizeOpenMediaLicense(input: {
   if (
     /\bpublic[\s-]*domain\b/i.test(combined) ||
     /\bpd-(?:old|art|1923|author|self|ineligible|textlogo|chem|shape|simple)\b/i.test(combined) ||
-    /\bno\s+known\s+copyright\s+restrictions\b/i.test(combined)
+    /\bno\s+known\s+copyright\s+restrictions\b/i.test(combined) ||
+    /\bfalt\s+i\s+det\s+fri\b/i.test(combined) ||
+    /\bbildet\s+kan\s+fritt\s+gjengis\b/i.test(combined) ||
+    /\b(?:offentlig\s+eiendom|allm[äa]n\s+egendom|fri\s+fr[åa]n\s+upphovsr[äa]tt|gemeinfrei|domaine\s+public|dominio\s+p[úu]blico)\b/i.test(
+      combined
+    )
   ) {
     return {
       allowed: true,
@@ -1091,10 +1100,17 @@ export async function harvestOpenLicensedMedia(
 
   const wantsWmsMaps =
     Boolean(options.includeMaps) || Boolean(options.wmsUrl) || explicitLatLon;
+  const hasRunSourceGraph =
+    !options.query &&
+    Boolean(options.runId) &&
+    collectWorkspaceAndRunSources(workspaceAbs, options.runId).length > 0;
+  const baseDefaultProviders: OpenMediaProviderId[] = hasRunSourceGraph
+    ? ['source-graph', 'commons', 'openverse']
+    : ['commons', 'openverse'];
   const defaultProviders: OpenMediaProviderId[] =
     wantsWmsMaps && (coords || options.wmsUrl)
-      ? ['wms', 'commons', 'openverse']
-      : ['commons', 'openverse'];
+      ? ['wms', ...baseDefaultProviders]
+      : baseDefaultProviders;
   const providers =
     Array.isArray(options.providers) && options.providers.length > 0
       ? options.providers
@@ -1239,10 +1255,31 @@ export async function harvestOpenLicensedMedia(
   const perSlotQuota =
     slotQueries.length > 1 ? 1 : maxAssets;
   let cachedBaseLandmarkPool: OpenMediaCandidate[] | null = null;
+  let cachedSourceGraphPool: OpenMediaCandidate[] | null = null;
 
   for (const sq of slotQueries) {
     if (harvested.length >= maxAssets && !baseLandmarkQuery) break;
     const pool: OpenMediaCandidate[] = [];
+
+    if (providers.includes('source-graph')) {
+      if (cachedSourceGraphPool === null) {
+        try {
+          const graphReport = await traverseVerifiedSourceGraph({
+            workspaceRoot: workspaceAbs,
+            runId: options.runId,
+            topic: runCourseTitle || sq.query || 'Visual Reference',
+            visualSlotSummaries: slotQueries.map((s) => `${s.slot}: ${s.query}`),
+            mode: 'media',
+            allowShareAlike,
+          });
+          candidatesInspected += graphReport.mediaCandidates.length;
+          cachedSourceGraphPool = graphReport.mediaCandidates;
+        } catch {
+          cachedSourceGraphPool = [];
+        }
+      }
+      pool.push(...cachedSourceGraphPool);
+    }
 
     if (!wmsConsumed && providers.includes('wms')) {
       if (options.wmsUrl && /^https?:\/\//i.test(options.wmsUrl.trim())) {

@@ -252,7 +252,7 @@ if (
       const rawLat = readFlag('--lat');
       const rawLon = readFlag('--lon');
       const rawSpan = readFlag('--map-span');
-      const validProviderSet = new Set<OpenMediaProviderId>(['commons', 'openverse', 'wms']);
+      const validProviderSet = new Set<OpenMediaProviderId>(['commons', 'openverse', 'wms', 'source-graph']);
       const parsedProviders = rawProviders
         ? (rawProviders
             .split(',')

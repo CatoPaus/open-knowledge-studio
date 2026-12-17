@@ -3,8 +3,8 @@ import * as path from 'path';
 
 import { DEFAULT_GEMINI_DEEP_MODEL, DEFAULT_ICM_LOCALE, loadWorkspaceLocale } from '../interactions/index.js';
 import { normalizeIsoTimestamp, parseValidIsoTimestamp } from './timestamps.js';
-import { type OKFActorEvent, type OKFDocument, type OKFFrontmatter, type OKFSource, RESERVED_OKF_FILENAMES, getOkfTrustTier, isOkfBlank, isOkfConceptDocument, normalizeOkfTags, normalizeVerified, parseOkfDocument, parseOkfTimestampMs, serializeOkfDocument, transliterateNordicAscii, truncateSlugAtWordBoundary, validateOkfDocument } from './document.js';
-import { findTrailingRelatedConceptsHeadingIndex, getCanonicalSourceDedupeKeys, healOrphanOkfFootnotes, inferSourceMimeTypeFromUrl, isInternalConceptLinkBullet, isVertexRedirectUrl, normalizeHttpMimeType, normalizeSourceMatchKey } from './provenance.js';
+import { type OKFActorEvent, type OKFDocument, type OKFFrontmatter, type OKFSource, RESERVED_OKF_FILENAMES, getOkfTrustTier, isOkfBlank, isOkfConceptDocument, normalizeOkfSources, normalizeOkfTags, normalizeVerified, parseOkfDocument, parseOkfTimestampMs, serializeOkfDocument, transliterateNordicAscii, truncateSlugAtWordBoundary, validateOkfDocument } from './document.js';
+import { findTrailingRelatedConceptsHeadingIndex, getCanonicalSourceDedupeKeys, healOrphanOkfFootnotes, inferSourceMimeTypeFromUrl, isInternalConceptLinkBullet, isMultiRecordArchiveUrl, isVertexRedirectUrl, normalizeHttpMimeType, normalizeSourceMatchKey } from './provenance.js';
 
 function isCodeFenceDelimiter(line: string): string | null {
   const m = line.match(/^\s*(`{3,}|~{3,})/);
@@ -1834,6 +1834,7 @@ export function validateOkfBundle(
       title: isOkfBlank(meta.title) ? '' : String(meta.title),
       type: isOkfBlank(meta.type) ? '' : String(meta.type),
       body: doc.body,
+      sources: normalizeOkfSources(meta),
     });
     if (refIntegrity.truncatedMidSentence) {
       addFinding(
@@ -1851,6 +1852,24 @@ export function validateOkfBundle(
         'warning',
         'X-OKS-W02',
         `reference title scopes "${refIntegrity.missingTitleTarget}", which never appears in the extracted body (verify element selectors rather than dumping preambles or tables of contents)`
+      );
+    }
+    if (refIntegrity.stubBody) {
+      addFinding(
+        mdFile,
+        1,
+        'warning',
+        'X-OKS-W03',
+        `reference body is an empty/placeholder stub without extracted source text — inspect actual XML/JSON DOM tags and fail fast on 0 matches`
+      );
+    }
+    if (refIntegrity.unseparatedElevationLayers) {
+      addFinding(
+        mdFile,
+        1,
+        'warning',
+        'X-OKS-W04',
+        `paired DTM and DSM/DOM elevation queries returned identical 0.00 m values — verify the elevation service's OpenAPI path route (e.g. /datakilder/{layer}/punkt) and sample building-footprint coordinates rather than an ignored query parameter or open-ground pin`
       );
     }
 
@@ -1891,21 +1910,28 @@ export interface ReferenceExtractionIntegrityResult {
   truncatedMidSentence: boolean;
   tailSnippet?: string;
   missingTitleTarget?: string;
+  stubBody?: boolean;
+  unseparatedElevationLayers?: boolean;
 }
 
 /**
  * Audits an extracted `references/*.md` (or `type: Reference`) concept body for silent scraper
- * truncation defects using domain- and language-agnostic structural invariants:
+ * truncation or empty-selector defects using domain- and language-agnostic structural invariants:
  * - `truncatedMidSentence` (`X-OKS-W01`): body (`>= 500` chars) ends on a non-bullet/non-heading/non-table
  *   prose line without terminal punctuation (`rawText.slice(0, maxChars)` mid-word/mid-sentence cut).
  * - `missingTitleTarget` (`X-OKS-W02`): a delimiter- or parenthetical-scoped qualifier in `title`
  *   names a numbered sub-unit (`<Label> <N>` or `<Symbol><N>`) that never appears in the body or headings.
+ * - `stubBody` (`X-OKS-W03`): multi-record archive / structured XML extraction produced a 1-line
+ *   placeholder stub (`< 240` chars of non-heading content) because element selectors matched `0` nodes.
+ * - `unseparatedElevationLayers` (`X-OKS-W04`): paired `DTM` and `DSM`/`DOM` elevation queries hit the
+ *   same base endpoint or open-ground pin and returned `DOM - DTM = 0.00 m` (`DOM !== DTM: nei/no`).
  */
 export function inspectReferenceExtractionIntegrity(input: {
   relPath?: string;
   title?: string;
   type?: string;
   body?: string;
+  sources?: Array<{ id?: string; resource?: string; title?: string; mime_type?: string }>;
 }): ReferenceExtractionIntegrityResult {
   const normRel = String(input.relPath || '').replace(/\\/g, '/').replace(/^\/+/, '');
   const baseName = path.posix.basename(normRel).toLowerCase();
@@ -2002,9 +2028,57 @@ export function inspectReferenceExtractionIntegrity(input: {
     }
   }
 
+  const nonHeadingContent = core
+    .replace(/^\s*#{1,6}\s+[^\r\n]*$/gm, '')
+    .replace(/\[\^[A-Za-z0-9_.\-]+\]/g, '')
+    .trim();
+  const citesMultiRecordArchive =
+    Array.isArray(input.sources) &&
+    input.sources.some((s) => isMultiRecordArchiveUrl(String(s?.resource || '')));
+  const hasPlaceholderConfession =
+    /\b(?:ekstrahert\s+fra|extracted\s+from|hentet\s+fra)\s+`?[^\r\n]{3,90}\.(?:xml|xhtml|json|tar|bz2|gz|zip)`?\.\s*$/imu.test(
+      nonHeadingContent
+    );
+  const stubBody =
+    (citesMultiRecordArchive && nonHeadingContent.length < 240) ||
+    (hasPlaceholderConfession && nonHeadingContent.length < 260);
+
+  let unseparatedElevationLayers = false;
+  if (/(?:DOM|DSM)\s*!==\s*DTM`?\s*:\s*(?:nei|no|false)\b/i.test(core)) {
+    unseparatedElevationLayers = true;
+  } else if (
+    /(?:DOM|DSM)\s*[−–-]\s*DTM[^:\r\n]{0,36}:[\s*]*0[.,]0+\s*m\b/i.test(core) &&
+    Array.isArray(input.sources) &&
+    input.sources.length >= 2
+  ) {
+    const dtmPaths = new Set<string>();
+    const dsmPaths = new Set<string>();
+    for (const s of input.sources) {
+      const sid = `${s?.id || ''} ${s?.title || ''}`;
+      const rawUrl = String(s?.resource || '').trim();
+      if (!/^https?:\/\//i.test(rawUrl)) continue;
+      try {
+        const u = new URL(rawUrl);
+        const hostPath = `${u.hostname.toLowerCase()}${u.pathname.replace(/\/+$/, '')}`;
+        if (/\bdtm\b/i.test(sid)) dtmPaths.add(hostPath);
+        if (/\b(?:dom|dsm)\b/i.test(sid)) dsmPaths.add(hostPath);
+      } catch {
+        // Ignore malformed URI
+      }
+    }
+    for (const hp of dtmPaths) {
+      if (dsmPaths.has(hp)) {
+        unseparatedElevationLayers = true;
+        break;
+      }
+    }
+  }
+
   return {
     truncatedMidSentence,
     ...(tailSnippet ? { tailSnippet } : {}),
     ...(missingTitleTarget ? { missingTitleTarget } : {}),
+    ...(stubBody ? { stubBody: true } : {}),
+    ...(unseparatedElevationLayers ? { unseparatedElevationLayers: true } : {}),
   };
 }

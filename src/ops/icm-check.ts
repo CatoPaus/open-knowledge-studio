@@ -458,6 +458,30 @@ export function validateIcmWorkspace(options?: {
     }
   }
 
+  // Optional workspace Open-Data MCP plugins (.agents/plugins/*/mcp/*.mjs): ensure JSON-RPC 2.0 stdio server fallback exists
+  const pluginsDir = path.join(projectRoot, '.agents', 'plugins');
+  if (fs.existsSync(pluginsDir) && fs.statSync(pluginsDir).isDirectory()) {
+    for (const pEntry of fs.readdirSync(pluginsDir, { withFileTypes: true })) {
+      if (!pEntry.isDirectory() || pEntry.name.startsWith('.')) continue;
+      const mcpDir = path.join(pluginsDir, pEntry.name, 'mcp');
+      if (!fs.existsSync(mcpDir) || !fs.statSync(mcpDir).isDirectory()) continue;
+      for (const mEntry of fs.readdirSync(mcpDir, { withFileTypes: true })) {
+        if (!mEntry.isFile() || !/\.(?:mjs|js)$/i.test(mEntry.name)) continue;
+        const mcpScriptPath = path.join(mcpDir, mEntry.name);
+        const scriptSrc = fs.readFileSync(mcpScriptPath, 'utf-8');
+        if (!/\binitialize\b/.test(scriptSrc) || !/tools\/list/.test(scriptSrc)) {
+          addFinding(
+            mcpScriptPath,
+            1,
+            'warning',
+            'ICM-W108',
+            `workspace MCP server script is missing JSON-RPC 2.0 stdio handlers ("initialize" / "tools/list") alongside "--sync"`
+          );
+        }
+      }
+    }
+  }
+
   const errors = findings.filter((f) => f.level === 'error').length;
   const warnings = findings.filter((f) => f.level === 'warning').length;
   const info = findings.filter((f) => f.level === 'info').length;

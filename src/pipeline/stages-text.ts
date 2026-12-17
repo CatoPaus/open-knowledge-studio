@@ -29,6 +29,7 @@ import { type CurateOkfSourcesOptions, type OKFActorEvent, type OKFDocument, typ
 import { generateBundleVisualization } from '../viz/index.js';
 import { closeActiveA2uiPingPongListener, generateA2uiSurface } from '../a2ui/index.js';
 import { loadWorkspaceLayers, loadWorkspaceLayersWithDecisionRanking, printDryRunPreview, writeStageAssembledInput, writeStageThinkingTrace } from './layers.js';
+import { type TraversedChildRecord, type UnrenderedSpaChildTarget, traverseVerifiedSourceGraph } from './source-traversal.js';
 
 function canonicalLocaleIdentity(tag: string): string {
   const parts = String(tag || '')
@@ -911,14 +912,6 @@ async function executeStage1PublicGapPass(options: {
     itemIds: options.itemIds,
     includeResolved: options.includeResolved,
   });
-  if (candidateItems.length === 0) {
-    return {
-      markdown: options.baseMarkdown,
-      usage: zeroUsage,
-      searchQueries: [],
-      thoughts: [],
-    };
-  }
 
   const activeStack = resolveOksModelStack({ workspaceRoot: options.workspacePath });
   const hasExplicitFilter =
@@ -945,8 +938,44 @@ async function executeStage1PublicGapPass(options: {
 
   let solvableItems: OkfAdjudicationItem[] = [];
   let decisionTokens = 0;
+  let traversedRecords: TraversedChildRecord[] = [];
+  let unrenderedSpaTargets: UnrenderedSpaChildTarget[] = [];
 
-  if (canUseDecisionGate && !options.forceAllCandidates) {
+  if (!hasExplicitFilter && sourceById.size > 0) {
+    try {
+      const traversal = await traverseVerifiedSourceGraph({
+        workspaceRoot: options.workspacePath,
+        stage1Dir: options.stage1Dir,
+        topic: options.topic,
+        sources: Array.from(sourceById.values()),
+        openGapSummaries: candidateItems.map(
+          (g) => `${g.title}: ${formatAdjudicationCandidateContext(g, sourceById)}`
+        ),
+        mode: 'facts',
+      });
+      decisionTokens += traversal.decisionTokens;
+      traversedRecords = traversal.traversedRecords;
+      unrenderedSpaTargets = traversal.unrenderedSpaTargets;
+      if (traversedRecords.length > 0) {
+        console.log(
+          `[Stage 1 Source Traversal]: Extracted ${traversedRecords.length} verified 1-hop child record(s) from ${traversal.parentsInspected} parent source(s) (${traversal.candidateChildLinksFound} child links discovered).`
+        );
+      }
+    } catch {
+      // Non-fatal top-down traversal pass
+    }
+  }
+
+  if (candidateItems.length === 0 && traversedRecords.length === 0) {
+    return {
+      markdown: options.baseMarkdown,
+      usage: zeroUsage,
+      searchQueries: [],
+      thoughts: [],
+    };
+  }
+
+  if (candidateItems.length > 0 && canUseDecisionGate && !options.forceAllCandidates) {
     try {
       const gapQuestions: Record<string, DecisionQuestionSpec> = {};
       const questionKeyByCandidateIdx: string[] = [];
@@ -1001,11 +1030,11 @@ async function executeStage1PublicGapPass(options: {
         solvableItems = [...candidateItems];
       }
     }
-  } else {
+  } else if (candidateItems.length > 0) {
     solvableItems = [...candidateItems];
   }
 
-  if (solvableItems.length === 0) {
+  if (solvableItems.length === 0 && traversedRecords.length === 0) {
     return {
       markdown: options.baseMarkdown,
       summary: {
@@ -1025,20 +1054,22 @@ async function executeStage1PublicGapPass(options: {
   const conflictCount = solvableItems.filter((it) => it.kind === 'select-value').length;
   const openGapCount = solvableItems.length - conflictCount;
   console.log(
-    `[Stage 1 Gap Resolver]: ${solvableItems.length}/${candidateItems.length} item(s) (${conflictCount} conflict(s), ${openGapCount} open gap(s)) scored publicly verifiable -> running targeted search...`
+    `[Stage 1 Gap & Traversal Pass]: ${solvableItems.length}/${candidateItems.length} gap item(s) (${conflictCount} conflict(s), ${openGapCount} open gap(s)) + ${traversedRecords.length} traversed 1-hop child record(s) -> synthesizing...`
   );
 
   const gapSystemDirective = [
-    'POST-DISCOVERY PUBLIC CONFLICT & GAP-RESOLUTION DIRECTIVE:',
-    'Using the exact entities, identifiers, and conflicting candidate values already discovered in Stage 1, execute targeted Google searches on official institutional, municipal, agency, directory, or registry domains to:',
-    '(1) tie-break or explain `[CONFLICTING VALUES]` discrepancies (checking official national directories, statutory/municipal regulations or bylaws, council/board amendments with effective transition dates, or distinct switchboard vs. unit/manager contact roles), and',
-    '(2) verify ONLY the publicly discoverable facts among `[OPEN GAP]` items (such as official classification codes, standards numbers, named municipal digital platforms, quality/incident software, governance committees, or national registry metrics).',
-    'Cite ONLY official primary statutory, registry, agency, or institutional/municipal domains—never cite third-party job-board aggregators, commercial business-directory scrapers, or social media mirrors.',
+    'POST-DISCOVERY PUBLIC CONFLICT, GAP-RESOLUTION & 1-HOP SOURCE DEEPENING DIRECTIVE:',
+    'Using the exact entities, identifiers, conflicting candidate values, and pre-fetched 1-hop child records discovered from Stage 1 primary sources, execute targeted synthesis (and targeted Google searches on official institutional, municipal, agency, directory, or registry domains when needed) to:',
+    '(1) tie-break or explain `[CONFLICTING VALUES]` discrepancies (checking official national directories, statutory/municipal regulations or bylaws, council/board amendments with effective transition dates, or distinct switchboard vs. unit/manager contact roles),',
+    '(2) verify ONLY the publicly discoverable facts among `[OPEN GAP]` items (such as official classification codes, standards numbers, named municipal digital platforms, quality/incident software, governance committees, or national registry metrics), and',
+    '(3) distill up to 3 high-value technical, statutory, or empirical findings from any `VERIFIED 1-HOP PRIMARY CHILD RECORDS` provided below that materially deepen the top-level research.',
+    'Cite ONLY official primary statutory, registry, agency, or institutional/municipal domains (and the exact pre-verified `[^child-source-id]` IDs for 1-hop child records)—never cite third-party job-board aggregators, commercial business-directory scrapers, or social media mirrors.',
     'Never guess or fabricate internal on-site details that do not appear in retrieved public pages.',
     'Output ONLY a compact OKF v0.3 mini-document (YAML frontmatter `---` with `type: Reference`, `title`, `status: draft`, and `sources:` containing exact retrieved URLs, followed by Markdown bullets in the exact same language as Stage 1, and matching `[^source-id]: Source Title` definitions at the bottom).',
     'For `[CONFLICTING VALUES]` items, format each verified bullet as: `- [GAP:<exact-item-id>] [SELECT:<exact winning option string if one candidate is the single current authoritative primary value, or NONE if both values hold distinct valid roles>] **<Item Title>:** <concise verified finding stating the authoritative value, any effective transition date or role distinction, citing [^source-id]>`.',
     'For `[OPEN GAP]` items, format each verified bullet as: `- [GAP:<exact-item-id>] **<Item Title>:** <concise verified public finding citing [^source-id]>` (if an open item also contains a strictly local on-site sub-question not on public pages, note briefly that the local sub-question remains for on-site verification).',
-    'Omit any item where targeted search yields no authoritative public evidence.',
+    'For `VERIFIED 1-HOP PRIMARY CHILD RECORDS` findings (not already covered by a `[GAP:...]` bullet), format up to 3 bullets as: `- [DEEP:<child-source-id>] **<Concise Finding Title>:** <specific grounded finding from the child record citing [^<child-source-id>]>`.',
+    'Omit any item where targeted search or child traversal yields no authoritative public evidence.',
   ].join(' ');
 
   const canChainTurn2 = Boolean(
@@ -1069,14 +1100,44 @@ async function executeStage1PublicGapPass(options: {
         '',
       ];
 
+  const traversedContextBlocks =
+    traversedRecords.length > 0
+      ? [
+          'VERIFIED 1-HOP PRIMARY CHILD RECORDS (Pre-Fetched HTTP 200 — Cite directly via [^<id>] and include in YAML `sources:`):',
+          ...traversedRecords.map(
+            (r) =>
+              `### Child Source [^${r.source.id}] — ${r.source.title}\n- URL: ${r.source.resource}\n- Mime: ${r.source.mime_type}\n- Excerpt:\n${r.excerpt.slice(0, 1800)}`
+          ),
+          '',
+        ]
+      : [];
+  const spaCueBlocks =
+    unrenderedSpaTargets.length > 0
+      ? [
+          'CLIENT-RENDERED CHILD RECORD CUES (Unrendered JS pages linked from primary sources; search official public archives for these identifiers if relevant to open gaps):',
+          ...unrenderedSpaTargets
+            .slice(0, 5)
+            .map((t) => `- ${t.contextLabel}: ${t.url}`),
+          '',
+        ]
+      : [];
+
   const gapPrompt = [
     ...standaloneContextBlocks,
     ...(options.hint ? [`Additional Investigation Context / Hint: ${options.hint.trim()}`, ''] : []),
-    'Resolve publicly verifiable source conflicts and open items below (preserve the exact document language from Stage 1):',
-    ...solvableItems.map((g) => {
-      const tag = g.kind === 'select-value' ? '[CONFLICTING VALUES]' : '[OPEN GAP]';
-      return `- Item ID \`${g.id}\` ${tag} ("${g.title}"): ${formatAdjudicationCandidateContext(g, sourceById)}`;
-    }),
+    ...traversedContextBlocks,
+    ...spaCueBlocks,
+    ...(solvableItems.length > 0
+      ? [
+          'Resolve publicly verifiable source conflicts and open items below (preserve the exact document language from Stage 1):',
+          ...solvableItems.map((g) => {
+            const tag = g.kind === 'select-value' ? '[CONFLICTING VALUES]' : '[OPEN GAP]';
+            return `- Item ID \`${g.id}\` ${tag} ("${g.title}"): ${formatAdjudicationCandidateContext(g, sourceById)}`;
+          }),
+        ]
+      : [
+          'Distill up to 3 high-value grounded `[DEEP:<child-source-id>]` findings from the VERIFIED 1-HOP PRIMARY CHILD RECORDS above (preserve the exact document language from Stage 1):',
+        ]),
   ].join('\n');
 
   const gapTurnRes = await executeWithRetryAndFallback(
@@ -1124,14 +1185,16 @@ async function executeStage1PublicGapPass(options: {
       options.baseMarkdown,
       cleanedAddendum,
       solvableItems,
-      gapTurnRes.usedModel
+      gapTurnRes.usedModel,
+      undefined,
+      traversedRecords.map((r) => r.source)
     );
-    if (mergedGap.resolvedGapIds.length > 0) {
+    if (mergedGap.resolvedGapIds.length > 0 || mergedGap.deepFindingsCount > 0) {
       updatedMarkdown = mergedGap.markdown;
       resolvedGapIds = mergedGap.resolvedGapIds;
       addedSourcesCount = mergedGap.addedSourcesCount;
       console.log(
-        `[Stage 1 Gap Resolver]: Auto-resolved ${resolvedGapIds.length} item(s) via public sources: [${resolvedGapIds.join(', ')}]`
+        `[Stage 1 Gap & Traversal Pass]: Auto-resolved ${resolvedGapIds.length} gap item(s) and added ${mergedGap.deepFindingsCount} 1-hop child finding(s) (+${addedSourcesCount} child source(s)).`
       );
     }
   }

@@ -3356,6 +3356,98 @@ function matchesAdjudicationItemKey(item: OkfAdjudicationItem, rawKey: string): 
   return false;
 }
 
+function tokenizeAdjudicationFuzzyKey(raw: string): string[] {
+  return transliterateNordicAscii(String(raw || ''))
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((t) => t.length >= 3 && t !== 'item');
+}
+
+function hasSharedCompoundMorpheme(a: string, b: string, minLen = 4): boolean {
+  if (a.length < minLen || b.length < minLen) return false;
+  const shorter = a.length <= b.length ? a : b;
+  const longer = a.length <= b.length ? b : a;
+  if (longer.includes(shorter)) return true;
+  if (shorter.length < 5) return false;
+  for (let len = Math.min(6, shorter.length); len >= 5; len--) {
+    for (let i = 0; i <= shorter.length - len; i++) {
+      if (longer.includes(shorter.slice(i, i + len))) return true;
+    }
+  }
+  return false;
+}
+
+function resolveMatchingAdjudicationItems(
+  items: OkfAdjudicationItem[],
+  rawKey: string
+): OkfAdjudicationItem[] {
+  const exact = items.filter((it) => matchesAdjudicationItemKey(it, rawKey));
+  if (exact.length > 0) return exact;
+
+  const keyTokens = tokenizeAdjudicationFuzzyKey(rawKey);
+  if (keyTokens.length === 0 || items.length === 0) {
+    if (items.length > 0 && String(rawKey || '').trim()) {
+      console.warn(
+        `[OKF Adjudication Warning]: Unmatched adjudication key "${rawKey}" (valid IDs: ${items.map((x) => x.id).join(', ')})`
+      );
+    }
+    return [];
+  }
+
+  const itemTokenSets = items.map((item) => ({
+    item,
+    idTokens: tokenizeAdjudicationFuzzyKey(item.id),
+    headTokens: tokenizeAdjudicationFuzzyKey(`${item.id} ${item.title || ''}`),
+    summaryAscii: transliterateNordicAscii(String(item.summary || '').slice(0, 260)).toLowerCase(),
+  }));
+
+  const docFreq = new Map<string, number>();
+  for (const kt of keyTokens) {
+    let df = 0;
+    for (const entry of itemTokenSets) {
+      if (
+        entry.headTokens.some((ht) => ht === kt || hasSharedCompoundMorpheme(kt, ht, 4)) ||
+        (kt.length >= 5 && entry.summaryAscii.includes(kt.slice(0, 5)))
+      ) {
+        df++;
+      }
+    }
+    docFreq.set(kt, Math.max(1, df));
+  }
+
+  const scored = itemTokenSets.map((entry) => {
+    let score = 0;
+    for (const kt of keyTokens) {
+      const idfBoost = 1 + items.length / (docFreq.get(kt) || 1);
+      if (entry.idTokens.some((itTok) => itTok === kt)) {
+        score += 5 * idfBoost;
+      } else if (entry.headTokens.some((ht) => ht === kt)) {
+        score += 4 * idfBoost;
+      } else if (entry.headTokens.some((ht) => hasSharedCompoundMorpheme(kt, ht, 4))) {
+        score += 2.5 * idfBoost;
+      } else if (kt.length >= 5 && entry.summaryAscii.includes(kt.slice(0, 5))) {
+        score += 1 * idfBoost;
+      }
+    }
+    return { item: entry.item, score };
+  });
+
+  scored.sort((a, b) => b.score - a.score);
+  const top = scored[0];
+  const runnerUpScore = scored.length > 1 ? scored[1].score : 0;
+  if (top && top.score >= 4 && top.score > runnerUpScore) {
+    console.log(
+      `[OKF Adjudication Notice]: Matched slug "${rawKey}" -> "${top.item.id}"`
+    );
+    return [top.item];
+  }
+
+  console.warn(
+    `[OKF Adjudication Warning]: Unmatched adjudication key "${rawKey}" (valid IDs: ${items.map((x) => x.id).join(', ')})`
+  );
+  return [];
+}
+
 function sanitizeAdjudicationSummaryText(raw: string): string {
   return String(raw || '')
     .replace(/\[\^([A-Za-z0-9_\-]+)\]/g, '`$1`')
@@ -3451,14 +3543,12 @@ export function applyIntermissionAdjudications(
   const deferredItemIds = new Set<string>();
 
   for (const deferKey of deferList) {
-    for (const item of items) {
-      if (matchesAdjudicationItemKey(item, deferKey)) {
-        item.status = 'check-later';
-        delete item.selected;
-        item.decided_by = decidedBy;
-        item.decided_at = decidedAt;
-        deferredItemIds.add(item.id);
-      }
+    for (const item of resolveMatchingAdjudicationItems(items, deferKey)) {
+      item.status = 'check-later';
+      delete item.selected;
+      item.decided_by = decidedBy;
+      item.decided_at = decidedAt;
+      deferredItemIds.add(item.id);
     }
   }
 
@@ -3480,8 +3570,7 @@ export function applyIntermissionAdjudications(
       }
     }
 
-    for (const item of items) {
-      if (!matchesAdjudicationItemKey(item, resKey)) continue;
+    for (const item of resolveMatchingAdjudicationItems(items, resKey)) {
       item.status = 'resolved';
       if (val !== '') {
         item.selected = val;
@@ -3526,8 +3615,7 @@ export function applyIntermissionAdjudications(
   for (const [noteKey, rawNote] of noteEntries) {
     const text = String(rawNote ?? '').trim();
     if (!text) continue;
-    for (const item of items) {
-      if (!matchesAdjudicationItemKey(item, noteKey)) continue;
+    for (const item of resolveMatchingAdjudicationItems(items, noteKey)) {
       item.note = text;
       if ((item.status === 'open' || !item.decided_by) && !deferredItemIds.has(item.id)) {
         item.status = 'resolved';
@@ -3629,20 +3717,27 @@ export function mergeStage1PublicGapAddendum(
   addendumMarkdown: string,
   candidateGaps: OkfAdjudicationItem[],
   actorModel: string,
-  nowIso?: string
+  nowIso?: string,
+  preVerifiedSources?: OKFSource[]
 ): {
   markdown: string;
   resolvedGapIds: string[];
+  deepFindingsCount: number;
   addedSourcesCount: number;
 } {
   const baseDoc = parseOkfDocument(baseMarkdown);
   const addDoc = parseOkfDocument(addendumMarkdown);
-  const baseSources: OKFSource[] = Array.isArray(baseDoc.frontmatter?.sources)
+  const originalBaseSources: OKFSource[] = Array.isArray(baseDoc.frontmatter?.sources)
     ? baseDoc.frontmatter.sources.map((s) => ({ ...s }))
     : [];
-  const addSources: OKFSource[] = Array.isArray(addDoc.frontmatter?.sources)
-    ? addDoc.frontmatter.sources
-    : [];
+  const baseSources: OKFSource[] = [...originalBaseSources];
+  const originalBaseIds = new Set<string>(
+    originalBaseSources.map((s) => String(s.id || '')).filter(Boolean)
+  );
+  const addSources: OKFSource[] = [
+    ...(Array.isArray(preVerifiedSources) ? preVerifiedSources : []),
+    ...(Array.isArray(addDoc.frontmatter?.sources) ? addDoc.frontmatter.sources : []),
+  ];
 
   const usedIds = new Set<string>(baseSources.map((s) => String(s.id || '')).filter(Boolean));
   const baseByDedupeKey = new Map<string, OKFSource>();
@@ -3712,9 +3807,35 @@ export function mergeStage1PublicGapAddendum(
       .replace(/\s+/g, ' ')
       .toLowerCase();
 
+  const verifiedDeepEntries: Array<{
+    bulletLine: string;
+    citedIds: string[];
+  }> = [];
+
   for (const rawLine of rewrittenAddBody.split(/\r?\n/)) {
     const trimmed = rawLine.trim();
     if (!trimmed || /^\[\^[A-Za-z0-9_\-]+\]:/.test(trimmed)) continue;
+    const deepMatch = trimmed.match(/^(?:[-*+]|\d+[.)])?\s*\[DEEP:([^\]]+)\]\s*(.+)$/i);
+    if (deepMatch) {
+      const restDeep = deepMatch[2].trim();
+      const citedIds = Array.from(
+        new Set(
+          Array.from(restDeep.matchAll(/\[\^([A-Za-z0-9_\-]+)\]/g))
+            .map((m) => m[1])
+            .filter((id) => validSourceIdSet.has(id))
+        )
+      );
+      if (citedIds.length > 0 && verifiedDeepEntries.length < 4) {
+        const cleanDeep = restDeep.replace(/\[\^([A-Za-z0-9_\-]+)\]/g, (m, id) =>
+          validSourceIdSet.has(id) ? m : ''
+        );
+        verifiedDeepEntries.push({
+          bulletLine: `> - ${cleanDeep}`,
+          citedIds,
+        });
+      }
+      continue;
+    }
     const gapMatch = trimmed.match(/^(?:[-*+]|\d+[.)])?\s*\[GAP:([^\]]+)\]\s*(.+)$/i);
     if (!gapMatch) continue;
     const rawKey = gapMatch[1].trim();
@@ -3831,9 +3952,23 @@ export function mergeStage1PublicGapAddendum(
     });
   }
 
-  if (verifiedGapEntries.length === 0) {
-    return { markdown: baseMarkdown, resolvedGapIds: [], addedSourcesCount: 0 };
+  if (verifiedGapEntries.length === 0 && verifiedDeepEntries.length === 0) {
+    return {
+      markdown: baseMarkdown,
+      resolvedGapIds: [],
+      deepFindingsCount: 0,
+      addedSourcesCount: 0,
+    };
   }
+
+  // Prune any candidate addSources that were never cited in accepted [GAP:...] or [DEEP:...] bullets
+  const acceptedCitedIds = new Set<string>();
+  for (const e of verifiedGapEntries) for (const cid of e.citedIds) acceptedCitedIds.add(cid);
+  for (const d of verifiedDeepEntries) for (const cid of d.citedIds) acceptedCitedIds.add(cid);
+  const prunedBaseSources = baseSources.filter(
+    (s) => originalBaseIds.has(String(s.id || '')) || acceptedCitedIds.has(String(s.id || ''))
+  );
+  const finalAddedSourcesCount = prunedBaseSources.length - originalBaseSources.length;
 
   // Preserve any previously auto-resolved gap addendum bullets across incremental `--resolve-gaps` re-runs,
   // replacing in-place only bullets whose item title matches a newly resolved entry.
@@ -3898,6 +4033,7 @@ export function mergeStage1PublicGapAddendum(
     '<!-- okf:gap-addendum-start -->',
     ...preservedPriorBullets,
     ...verifiedGapEntries.map((e) => e.bulletLine),
+    ...verifiedDeepEntries.map((d) => d.bulletLine),
     '<!-- okf:gap-addendum-end -->',
     '',
   ];
@@ -3913,7 +4049,7 @@ export function mergeStage1PublicGapAddendum(
     }
   }
 
-  for (const entry of verifiedGapEntries) {
+  for (const entry of [...verifiedGapEntries, ...verifiedDeepEntries]) {
     for (const cid of entry.citedIds) {
       if (!footnoteMap.has(cid)) {
         const src = sourceById.get(cid);
@@ -3924,7 +4060,7 @@ export function mergeStage1PublicGapAddendum(
   }
 
   const finalFnLines = footnoteOrder.map((id) => `[^${id}]: ${footnoteMap.get(id)}`);
-  baseDoc.frontmatter.sources = baseSources;
+  baseDoc.frontmatter.sources = prunedBaseSources;
   baseDoc.body =
     finalFnLines.length > 0
       ? `${proseLines.join('\n').trimEnd()}\n\n${finalFnLines.join('\n')}\n`
@@ -3958,6 +4094,7 @@ export function mergeStage1PublicGapAddendum(
   return {
     markdown: applied.markdown,
     resolvedGapIds: verifiedGapEntries.map((e) => e.gap.id),
-    addedSourcesCount,
+    deepFindingsCount: verifiedDeepEntries.length,
+    addedSourcesCount: finalAddedSourcesCount,
   };
 }
