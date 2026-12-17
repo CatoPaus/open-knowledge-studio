@@ -15,7 +15,7 @@
           "const": "Badge"
         },
         "text": {
-          "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicString",
+          "$ref": "common_types.json#/$defs/DynamicString",
           "description": "The text label rendered inside the pill badge."
         },
         "tone": {
@@ -38,19 +38,19 @@
           "const": "SpeechPlayer"
         },
         "ttsText": {
-          "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicString",
+          "$ref": "common_types.json#/$defs/DynamicString",
           "description": "Plain spoken text synthesized via Web Speech API."
         },
         "description": {
-          "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicString",
+          "$ref": "common_types.json#/$defs/DynamicString",
           "description": "Human-readable title or description of the narration track."
         },
         "audioUrl": {
-          "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicString",
+          "$ref": "common_types.json#/$defs/DynamicString",
           "description": "Optional http:, https:, data:, or relative URL for pre-rendered Stage 4 audio."
         },
         "voicesLabel": {
-          "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicString",
+          "$ref": "common_types.json#/$defs/DynamicString",
           "description": "Optional label identifying the synthesized studio voice(s) (e.g. 'Kore' or 'Sulafat & Kore')."
         },
         "weight": {
@@ -67,11 +67,11 @@
           "const": "OkfMarkdown"
         },
         "title": {
-          "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicString",
+          "$ref": "common_types.json#/$defs/DynamicString",
           "description": "Title of the OKF v0.3 concept document."
         },
         "body": {
-          "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicString",
+          "$ref": "common_types.json#/$defs/DynamicString",
           "description": "OKF v0.3 Markdown body with inline [^id] footnote citations and bottom [^id]: Title definitions."
         },
         "frontmatter": {
@@ -88,16 +88,16 @@
               }
             },
             {
-              "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DataBinding"
+              "$ref": "common_types.json#/$defs/DataBinding"
             }
           ]
         },
         "trustTier": {
-          "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicString",
+          "$ref": "common_types.json#/$defs/DynamicString",
           "description": "Computed OKF v0.3 trust tier (unverified | machine-confirmed | human-reviewed)."
         },
         "isStale": {
-          "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicBoolean",
+          "$ref": "common_types.json#/$defs/DynamicBoolean",
           "description": "Computed OKF v0.3 staleness flag evaluated against frontmatter.stale_after."
         },
         "editablePath": {
@@ -134,7 +134,7 @@
           "const": "OkfKnowledgeGraph"
         },
         "title": {
-          "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicString",
+          "$ref": "common_types.json#/$defs/DynamicString",
           "description": "Header title for the embedded OKF v0.3 knowledge graph explorer."
         },
         "bundlePath": {
@@ -155,11 +155,11 @@
           "const": "InteractiveChecklist"
         },
         "title": {
-          "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicString",
+          "$ref": "common_types.json#/$defs/DynamicString",
           "description": "Header title for the interactive checklist card."
         },
         "subtitle": {
-          "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicString",
+          "$ref": "common_types.json#/$defs/DynamicString",
           "description": "Optional subtitle or completion summary binding."
         },
         "groupsPath": {
@@ -180,7 +180,7 @@
           "const": "ModuleCarousel"
         },
         "title": {
-          "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicString",
+          "$ref": "common_types.json#/$defs/DynamicString",
           "description": "Header title for the training modules or analytical pillars carousel."
         },
         "modulesPath": {
@@ -205,7 +205,7 @@
           "const": "QuizRunner"
         },
         "title": {
-          "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicString",
+          "$ref": "common_types.json#/$defs/DynamicString",
           "description": "Header title for the interactive knowledge check runner."
         },
         "questionsPath": {
@@ -230,7 +230,7 @@
           "const": "CaseSimulator"
         },
         "title": {
-          "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicString",
+          "$ref": "common_types.json#/$defs/DynamicString",
           "description": "Header title for the interactive scenario, dilemma, or stress-test simulator."
         },
         "casesPath": {
@@ -255,7 +255,7 @@
           "const": "FlowDiagram"
         },
         "title": {
-          "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicString",
+          "$ref": "common_types.json#/$defs/DynamicString",
           "description": "Optional header title rendered above the diagram."
         },
         "direction": {
@@ -265,28 +265,28 @@
           "description": "Layout flow direction (top-down TD/TB or left-to-right LR/RL)."
         },
         "mermaid": {
-          "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicString",
+          "$ref": "common_types.json#/$defs/DynamicString",
           "description": "Optional Mermaid flowchart source string (flowchart TD/LR ...)."
         },
         "diagram": {
           "description": "Optional structured diagram object ({ title?, direction?, nodes[], edges[], mermaid? }) or JSON Pointer binding.",
           "oneOf": [
             { "type": "object" },
-            { "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DataBinding" }
+            { "$ref": "common_types.json#/$defs/DataBinding" }
           ]
         },
         "nodes": {
           "description": "Array of diagram nodes ({ id, title, subtitle?, group?, bullets? }) or JSON Pointer binding.",
           "oneOf": [
             { "type": "array", "items": { "type": "object" } },
-            { "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DataBinding" }
+            { "$ref": "common_types.json#/$defs/DataBinding" }
           ]
         },
         "edges": {
           "description": "Array of directed or bidirectional edges ({ from, to, label?, bidirectional?, dashed? }) or JSON Pointer binding.",
           "oneOf": [
             { "type": "array", "items": { "type": "object" } },
-            { "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DataBinding" }
+            { "$ref": "common_types.json#/$defs/DataBinding" }
           ]
         },
         "weight": {
@@ -303,14 +303,14 @@
           "const": "VerdictScorecard"
         },
         "title": {
-          "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicString",
+          "$ref": "common_types.json#/$defs/DynamicString",
           "description": "Optional header eyebrow title rendered on the verdict scorecard."
         },
         "verdict": {
           "description": "Normalized Stage 2 verdict object ({ status, headline, badgeLabel?, summary, scopeNote?, criteria[], counts }) or JSON Pointer binding (e.g. { '@path': '/stage2/verdict' }).",
           "oneOf": [
             { "type": "object" },
-            { "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DataBinding" }
+            { "$ref": "common_types.json#/$defs/DataBinding" }
           ]
         },
         "verdictPath": {
@@ -372,8 +372,7 @@
               "type": "string"
             }
           },
-          "required": ["runId", "verifierActor"],
-          "unevaluatedProperties": false
+          "required": ["runId", "verifierActor"]
         }
       },
       "required": ["@call", "args"]
@@ -390,7 +389,8 @@
         { "$ref": "#/components/ModuleCarousel" },
         { "$ref": "#/components/QuizRunner" },
         { "$ref": "#/components/CaseSimulator" },
-        { "$ref": "#/components/FlowDiagram" }
+        { "$ref": "#/components/FlowDiagram" },
+        { "$ref": "#/components/VerdictScorecard" }
       ],
       "discriminator": {
         "propertyName": "component"

@@ -445,7 +445,6 @@ export function startA2uiPingPongListener(options?: {
             sendAck({ ok: true, duplicate: true });
             return;
           }
-          handled = true;
           const rawBodyPayload = body || parsedUrl.searchParams.get('payload') || '{}';
           let parsed: Record<string, any> = {};
           try {
@@ -466,6 +465,28 @@ export function startA2uiPingPongListener(options?: {
             typeof parsed?.callAgentFunction?.functionCallId === 'string'
               ? parsed.callAgentFunction.functionCallId
               : '';
+          if (parsed && parsed.callAgentFunction && typeof parsed.callAgentFunction === 'object') {
+            const callName = parsed.callAgentFunction?.callFunction?.['@call'];
+            if (typeof callName !== 'string' || callName.length === 0 || callName.startsWith('@')) {
+              const errResp = {
+                version: A2UI_PROTOCOL_VERSION,
+                agentFunctionResponse: {
+                  functionCallId: fnCallId || 'invalid',
+                  error: {
+                    code: 'INVALID_FUNCTION_CALL',
+                    message:
+                      typeof callName === 'string' && callName.startsWith('@')
+                        ? `Reserved @-prefixed system function "${callName}" must not be routed to the agent.`
+                        : 'callAgentFunction requires a non-empty callFunction["@call"] name.',
+                  },
+                },
+              };
+              res.writeHead(400, { 'Content-Type': 'application/json' });
+              res.end(JSON.stringify(errResp));
+              return;
+            }
+          }
+          handled = true;
           const rawArgs: Record<string, any> =
             parsed?.callAgentFunction?.callFunction?.args &&
             typeof parsed.callAgentFunction.callFunction.args === 'object'

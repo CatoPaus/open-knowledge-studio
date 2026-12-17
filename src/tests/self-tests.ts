@@ -7,7 +7,7 @@ import { fileURLToPath } from 'url';
 import { DECISIONS_API_URL, DEFAULT_EN_UI_LOCALE, DEFAULT_ICM_LOCALE, DEFAULT_LOCKED_VOICE_VERBATIM_STYLE, DEFAULT_WAV_TRAILING_SILENCE_MS, FLASH_TTS_TERMINAL_PAUSE_TAG, GEMINI_4_CARBON_MODEL, GEMINI_4_HYDROGEN_MODEL, GEMINI_4_NEON_MODEL, GEMINI_DECISION_FALLBACK_MODEL, GEMINI_DECISION_MODEL, GEMINI_FLASH_TTS_MODEL, GEMINI_NANO_BANANA_MODEL, INTERACTIONS_API_URL, type IcmLocalePack, MAX_TTS_CHARS_PER_CALL, VOICES_API_URL, buildGoogleDecisionsRequestBody, buildInteractionInputSteps, buildJevDecisionsRequestBody, buildOpenAiDecisionsRequestBody, buildTtsSegmentAudioQaSpec, buildVoiceLockQaSpec, clampThinkingLevelForModel, computeEffectiveTtsSpokenLength, computeVoiceLockFingerprint, condenseVoiceDesignPromptForRetry, createPromptedVoice, deleteStoredVoice, detectAbruptWavSpeechCutoff, detectMediaMimeAndExtension, ensureFlashTtsTerminalPauseTag, ensureWavTrailingSilence, ensureWorkspaceLockedVoice, evaluateDecisions, evaluateTtsSegmentAudioQaAnswers, evaluateVoiceLockQaAnswers, generateFlashTtsAudioInteraction, getPrebuiltStudioVoiceProfile, inferBcp47LanguageCode, isCustomVoiceId, isPrebuiltStudioVoiceName, loadDotEnvIfExists, loadStagePromptContract, loadWorkspaceLocale, mergeIcmLocalePack, normalizeDecisionAnswers, normalizeGemini4ModelId, parseWavMetadata, prepareFlashTtsLeafTranscript, renderPromptTemplate, resampleWav16BitMono, resolveOksModelStack, resolveWorkspaceLocalePath, routeStageComputeWithDecision, saveWorkspaceLocale, selectGemini4TierModel, splitTtsTranscriptIntoSafeChunks, streamGemini4Interaction, supportsMidConversationSystemInput, sanitizeStyleForLockedVoice, unwrapUtteranceFinalParenthetical, verifyVoiceLockSampleLexicalIntegrity, wrapPcm16InWavHeader } from '../interactions/index.js';
 import { type OkfAdjudicationItem, appendBundleLog, applyIntermissionAdjudications, cleanGroundingLinks, curateOkfSources, decodeHtmlEntities, enrichBareDomainSourceTitle, extractHtmlModifiedFromSnippet, extractHtmlTitleFromSnippet, extractIntermissionAdjudications, extractPdfModifiedFromLatin1, findTrailingRelatedConceptsHeadingIndex, formatSourceUrlMiddleEllipsis, generateSourceSlugId, getCanonicalSourceDedupeKeys, getOkfTrustTier, healOrphanOkfFootnotes, inferSourceMimeTypeFromUrl, injectBidirectionalBundleLinks, inspectReferenceExtractionIntegrity, inspectSourceDomainProvenance, isDynamicClockEchoLastModified, isInternalConceptLinkBullet, isLowSignalGroundingUrl, isMultiRecordArchiveUrl, isOkfBlank, isOkfStale, isOkfStatusCurrent, isPdfBlockedByBrowserCsp, mergeConceptDocuments, mergeStage1PublicGapAddendum, normalizeCanonicalSourceUrl, normalizeHttpMimeType, normalizeOkfActor, normalizeOkfSources, normalizeOkfTags, parseOkfDocument, parseOkfTimestampMs, parsePdfDateToIso, regenerateBundleIndexes, resolveRedirect, sanitizeDominantScriptBpeOutliers, serializeOkfDocument, shouldUpgradeSourceTitle, stripTrailingEmptyCitationSection, stripTrailingPortalViewChrome, syncRunToBundle, transliterateNordicAscii, truncateSlugAtWordBoundary, unwrapFencedOkfFrontmatter, validateOkfBundle } from '../okf/index.js';
 import { OKF_VIZ_CSS, OKF_VIZ_JS, detectIcmDomainMode, detectIcmLanguage, generateBundleVisualization, walkBundleConcepts } from '../viz/index.js';
-import { A2UI_BASIC_CATALOG_ID, A2UI_ICM_CATALOG_ID, A2UI_PING_PONG_MAX_HEADER_SIZE, A2UI_STUDIO_CSS, A2UI_STUDIO_JS, type A2uiEnvelopeMessage, type A2uiUpdateComponentsMessage, type A2uiUpdateDataModelMessage, DEFAULT_MAX_ARTIFACT_AUDIO_BYTES, DEFAULT_TARGET_ARTIFACT_HTML_BYTES, cleanChecklistLabel, closeActiveA2uiPingPongListener, extractChecklistGroupsFromMarkdown, extractDiagramsFromMarkdown, generateA2uiSurface, hasAntigravityBrowserCapability, isAllowedA2uiMediaUrl, normalizeStage2ForA2ui, normalizeVerdictStatus, setJsonPointer, startA2uiPingPongListener, syncA2uiToArtifactDir, validateA2uiSurfaceMessages } from '../a2ui/index.js';
+import { A2UI_BASIC_CATALOG_ID, A2UI_ICM_CATALOG_ID, A2UI_PING_PONG_MAX_HEADER_SIZE, A2UI_STUDIO_CSS, A2UI_STUDIO_JS, type A2uiEnvelopeMessage, type A2uiUpdateComponentsMessage, type A2uiUpdateDataModelMessage, DEFAULT_MAX_ARTIFACT_AUDIO_BYTES, DEFAULT_TARGET_ARTIFACT_HTML_BYTES, cleanChecklistLabel, closeActiveA2uiPingPongListener, extractChecklistGroupsFromMarkdown, extractDiagramsFromMarkdown, generateA2uiSurface, hasAntigravityBrowserCapability, isAllowedA2uiMediaUrl, normalizeStage2ForA2ui, normalizeVerdictStatus, setJsonPointer, startA2uiPingPongListener, syncA2uiToArtifactDir, validateA2uiCallAgentFunctionMessage, validateA2uiSurfaceMessages } from '../a2ui/index.js';
 import { checkOkfBundleDrift, checkUpstreamSpecs, computeNormalizedSourceSha256, formatIcmPipelineStatus, formatOkfBundleDrift, getIcmPipelineStatus, getOkfBundleInventory, validateIcmWorkspace } from '../ops/index.js';
 import { type VerifyOkfOptions, buildDefaultVoiceLockPrompt, buildStage2AdjudicationsPreamble, classifyBlockRegisterHeuristic, directSemanticDualVoiceAssignment, enforceSemanticDualVoiceSlotBalance, ensureWorkspaceLocaleConfig, extractAttestedDottedAbbreviations, healTrailingUnclosedParenthesis, loadWorkspaceLayers, loadWorkspaceLayersWithDecisionRanking, mergeConsecutiveSpeakerTurns, prepareTextForStudioTts, resolveDownstreamRunId, resolveStage1PublicGapsFlow, resolveStage4LanguageCode, resolveStage4VoiceDesignPrompt, runStage1Flow, runStage2Flow, runStage3Flow, runStage4Flow, sanitizeSpokenJson, sanitizeTtsStyleInstruction, segmentStage4DialogueTurns, selectStage1GapCandidates, stripTrailingJsonDelimiterLeak, verifyOkfConcept } from '../pipeline/index.js';
 
@@ -1090,6 +1090,97 @@ export async function runIcmSelfTests(): Promise<{ passed: number }> {
       studioHooks.isAllowedMediaUrl('tts://foo') === false &&
       studioHooks.isAllowedMediaUrl('https://a2ui.org/demo.mp3') === true,
     'A2UI_STUDIO_JS evaluates v1.0 @path, formatString, @index(offset), updateDataModel null deletion, media URL allowlist, and preserveLeadingH1'
+  );
+
+  // Verify A2UI v1.0 Dec 2026 spec updates: JSON Pointer normalization (`//a//b/` & `.`), DynamicString coercion,
+  // `formatString` `${@index()}` & `${null}`, `deleteSurface` idempotency + surfaceId reuse, `callAgentFunction` `@`-prefix guard,
+  // and `icm-okf-v0.3/catalog.json` self-contained `anyComponent` (`VerdictScorecard`) + relative `common_types.json` refs
+  hookSurface.dataModel.coercion = {
+    flag: true,
+    count: 42,
+    arr: [1, 2],
+    obj: { k: 'v' },
+    nil: null,
+  };
+  const fmtParensAndNull = studioHooks.resolveDynamic(
+    { '@call': 'formatString', args: { value: 'Item ${@index()}/${@index(offset:1)}${null}' } },
+    hookSurface,
+    undefined,
+    4
+  );
+  const icmCatalogDisk = JSON.parse(
+    fs.readFileSync(
+      path.resolve(process.cwd(), 'specification', 'v1_0', 'catalogs', 'icm-okf-v0.3', 'catalog.json'),
+      'utf-8'
+    )
+  );
+  const icmAnyCompRefs = (icmCatalogDisk?.$defs?.anyComponent?.oneOf || []).map((x: any) => x?.$ref);
+  const deleteIdempotentCheck = validateA2uiSurfaceMessages([
+    { version: '1.0', deleteSurface: { surfaceId: 'never_created' } },
+    {
+      version: '1.0',
+      createSurface: {
+        surfaceId: 'reusable_s1',
+        catalogId: A2UI_BASIC_CATALOG_ID,
+        components: [{ id: 'root', component: 'Text', text: 'First' }],
+      },
+    },
+    { version: '1.0', deleteSurface: { surfaceId: 'reusable_s1' } },
+    { version: '1.0', deleteSurface: { surfaceId: 'reusable_s1' } },
+    {
+      version: '1.0',
+      createSurface: {
+        surfaceId: 'reusable_s1',
+        catalogId: A2UI_BASIC_CATALOG_ID,
+        components: [{ id: 'root', component: 'Text', text: 'Reused' }],
+      },
+    },
+  ]);
+  assert(
+    studioHooks.resolvePointer(hookSurface.dataModel, '//meta//title/') === 'Åpen Kunnskap' &&
+      studioHooks.resolvePointer(hookSurface.dataModel, '.', { scopedVal: 99 })?.scopedVal === 99 &&
+      studioHooks.resolveDynamicString({ '@path': '/coercion/flag' }, hookSurface) === 'true' &&
+      studioHooks.resolveDynamicString({ '@path': '/coercion/count' }, hookSurface) === '42' &&
+      studioHooks.resolveDynamicString({ '@path': '/coercion/arr' }, hookSurface) === '[1,2]' &&
+      studioHooks.resolveDynamicString({ '@path': '/coercion/obj' }, hookSurface) === '{"k":"v"}' &&
+      studioHooks.resolveDynamicString({ '@path': '/coercion/nil' }, hookSurface) === null &&
+      fmtParensAndNull === 'Item 4/5' &&
+      deleteIdempotentCheck.valid === true &&
+      validateA2uiCallAgentFunctionMessage({
+        version: '1.0',
+        callAgentFunction: {
+          surfaceId: 's1',
+          functionCallId: 'c1',
+          callFunction: { '@call': '@index' },
+        },
+      }).valid === false &&
+      validateA2uiCallAgentFunctionMessage({
+        version: '1.0',
+        callAgentFunction: {
+          surfaceId: 's1',
+          functionCallId: 'c2',
+          callFunction: { '@call': '@custom' },
+        },
+      }).valid === false &&
+      validateA2uiCallAgentFunctionMessage({
+        version: '1.0',
+        callAgentFunction: {
+          surfaceId: 's1',
+          functionCallId: 'c3',
+          callFunction: { '@call': '' },
+        },
+      }).valid === false &&
+      validateA2uiCallAgentFunctionMessage({
+        version: '1.0',
+        callAgentFunction: {
+          surfaceId: 's1',
+          functionCallId: 'c4',
+          callFunction: { '@call': 'verifyOkfSources', catalogId: A2UI_ICM_CATALOG_ID },
+        },
+      }).valid === true &&
+      icmAnyCompRefs.includes('#/components/VerdictScorecard') &&
+      icmCatalogDisk?.components?.Badge?.properties?.text?.$ref === 'common_types.json#/$defs/DynamicString',
+    'A2UI v1.0 Dec 2026 spec alignment: pointer normalization, DynamicString coercion, ${@index()}/${null}, deleteSurface idempotency + surfaceId reuse, callAgentFunction @-prefix rejection, and VerdictScorecard catalog completeness'
   );
 
   // Verify compound trailing citation-section headings (## Kilder og fotnoter, ## Referanser og fotnoter, ## Sources and Footnotes, bold headings, trailing ---, etc.)
@@ -3684,6 +3775,25 @@ export async function runIcmSelfTests(): Promise<{ passed: number }> {
     for (let waitIdx = 0; waitIdx < 40 && rpcPort === 0; waitIdx++) {
       await new Promise((r) => setTimeout(r, 10));
     }
+    const badRpcRes = await fetch(`http://127.0.0.1:${rpcPort}/ping-pong`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        version: '1.0',
+        callAgentFunction: {
+          surfaceId: 'icm_rpc_test',
+          functionCallId: 'bad_rpc_index',
+          callFunction: { '@call': '@index' },
+        },
+      }),
+    });
+    const badRpcJson = (await badRpcRes.json()) as Record<string, any>;
+    assert(
+      badRpcRes.status === 400 &&
+        badRpcJson.agentFunctionResponse?.functionCallId === 'bad_rpc_index' &&
+        badRpcJson.agentFunctionResponse?.error?.code === 'INVALID_FUNCTION_CALL',
+      'startA2uiPingPongListener rejects reserved @-prefixed system functions on callAgentFunction with HTTP 400 INVALID_FUNCTION_CALL while staying open'
+    );
     const rpcRes = await fetch(`http://127.0.0.1:${rpcPort}/ping-pong`, {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
@@ -6802,9 +6912,16 @@ export async function runIcmSelfTests(): Promise<{ passed: number }> {
         ignoredSrcRes.length === 0 &&
         isOkfStatusCurrent({}) === true &&
         isOkfStatusCurrent({ status: 'stable' }) === true &&
-        isOkfStatusCurrent({ status: 'draft' }) === false &&
+        isOkfStatusCurrent({ status: 'draft' }) === true &&
         isOkfStatusCurrent({ status: 'deprecated' }) === false &&
+        isOkfStatusCurrent({ status: 'retired' }) === false &&
         isOkfStatusCurrent({ status: 'archived' }) === false &&
+        getOkfTrustTier({
+          generated: { by: 'agent/v1', at: '2026-06-01T12:00:00Z' },
+          verified: { by: 'human:alice', at: '2026-06-01T12:00:00Z' },
+        }) === 'human-reviewed' &&
+        isOkfStale({ stale_after: '2026-06-01T12:00:00Z' }, new Date('2026-06-01T12:00:00Z')) === true &&
+        isOkfStale({ stale_after: '2026-06-01T18:00:00+05:30' }, new Date('2026-06-01T12:00:00Z')) === false &&
         normalizeOkfActor('Ana Lindqvist') === 'human:Ana-Lindqvist' &&
         normalizeOkfActor('team:data platform') === 'team:data-platform' &&
         normalizeOkfActor('icm-stage1/gemini 4 carbon') === 'icm-stage1/gemini-4-carbon' &&

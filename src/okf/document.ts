@@ -1136,12 +1136,15 @@ export function isOkfStale(frontmatter: Record<string, any>, now?: Date): boolea
 
 /**
  * Evaluates whether an OKF v0.3 concept's lifecycle `status` represents current knowledge (`SPEC.md` §5.4):
- * missing/blank `status` defaults to `'stable'` (`true`); `'draft'`, `'deprecated'`, and unknown values return `false`.
+ * missing/blank `status` defaults to `'stable'` (`true`), and both `'stable'` and `'draft'` are current (`true`);
+ * `'deprecated'` and unrecognized `status` values return `false`.
  */
 export function isOkfStatusCurrent(frontmatter: Record<string, any>): boolean {
   const raw = frontmatter?.status;
   if (isOkfBlank(raw)) return true;
-  return typeof raw === 'string' && raw.trim() === 'stable';
+  if (typeof raw !== 'string') return false;
+  const trimmed = raw.trim();
+  return trimmed === 'stable' || trimmed === 'draft';
 }
 
 export function transliterateNordicAscii(str: string): string {

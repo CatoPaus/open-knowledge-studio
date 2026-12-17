@@ -261,6 +261,18 @@ export function validateA2uiSurfaceMessages(messages: A2uiEnvelopeMessage[]): {
       );
       return;
     }
+    if ('@call' in obj) {
+      const fnName = obj['@call'];
+      if (typeof fnName !== 'string' || fnName.length === 0) {
+        errors.push(
+          `Component "${compId}" property "${propPath}" has empty or non-string "@call" function name`
+        );
+      } else if (fnName.startsWith('@') && fnName !== '@index') {
+        errors.push(
+          `Component "${compId}" property "${propPath}" invokes reserved "@"-prefixed function "${fnName}" (only "@index" is defined in A2UI v1.0)`
+        );
+      }
+    }
     for (const [k, v] of Object.entries(obj)) {
       inspectLegacyDynamicObject(compId, `${propPath}.${k}`, v);
     }
@@ -513,9 +525,9 @@ export function validateA2uiSurfaceMessages(messages: A2uiEnvelopeMessage[]): {
       const { surfaceId } = msg.deleteSurface;
       if (!surfaceId) {
         errors.push(`Message[${i}] deleteSurface missing surfaceId`);
-      } else if (!createdSurfaces.has(surfaceId)) {
-        errors.push(`Message[${i}] deleteSurface references uncreated surface "${surfaceId}"`);
       } else {
+        // Per A2UI v1.0 spec, deleting an unknown or already-deleted surfaceId is a no-op,
+        // and a deleted surfaceId may be reused in a subsequent createSurface message.
         createdSurfaces.delete(surfaceId);
       }
     } else if ('callRendererFunction' in msg) {
@@ -530,8 +542,13 @@ export function validateA2uiSurfaceMessages(messages: A2uiEnvelopeMessage[]): {
       if (!crf?.functionCallId) {
         errors.push(`Message[${i}] callRendererFunction missing functionCallId`);
       }
-      if (!crf?.callFunction || typeof crf.callFunction['@call'] !== 'string') {
-        errors.push(`Message[${i}] callRendererFunction missing callFunction["@call"]`);
+      const crfName = crf?.callFunction?.['@call'];
+      if (!crf?.callFunction || typeof crfName !== 'string' || crfName.length === 0) {
+        errors.push(`Message[${i}] callRendererFunction missing non-empty callFunction["@call"]`);
+      } else if (crfName.startsWith('@')) {
+        errors.push(
+          `Message[${i}] callRendererFunction cannot invoke reserved "@"-prefixed system function "${crfName}"`
+        );
       }
     } else if ('agentFunctionResponse' in msg) {
       const afr = msg.agentFunctionResponse;
@@ -561,3 +578,48 @@ export function validateA2uiSurfaceMessages(messages: A2uiEnvelopeMessage[]): {
     errors,
   };
 }
+
+/**
+ * Validates an incoming A2UI v1.0 `callAgentFunction` renderer-to-agent message against
+ * `specification/v1_0/json/renderer_to_agent.json#/$defs/callAgentFunction`.
+ * Rejects empty `@call` names and reserved `@`-prefixed system functions (such as `@index`).
+ */
+export function validateA2uiCallAgentFunctionMessage(msg: unknown): {
+  valid: boolean;
+  errors: string[];
+} {
+  const errors: string[] = [];
+  if (!msg || typeof msg !== 'object') {
+    return { valid: false, errors: ['Message is not an object'] };
+  }
+  const env = msg as Record<string, any>;
+  if (env.version !== A2UI_PROTOCOL_VERSION) {
+    errors.push(`Invalid version "${env.version}", expected "${A2UI_PROTOCOL_VERSION}"`);
+  }
+  const caf = env.callAgentFunction;
+  if (!caf || typeof caf !== 'object') {
+    errors.push('Missing callAgentFunction payload');
+    return { valid: false, errors };
+  }
+  if (typeof caf.surfaceId !== 'string' || caf.surfaceId.trim().length === 0) {
+    errors.push('callAgentFunction missing non-empty surfaceId');
+  }
+  if (typeof caf.functionCallId !== 'string' || caf.functionCallId.trim().length === 0) {
+    errors.push('callAgentFunction missing non-empty functionCallId');
+  }
+  const callFn = caf.callFunction;
+  if (!callFn || typeof callFn !== 'object') {
+    errors.push('callAgentFunction missing callFunction object');
+  } else {
+    const fnName = callFn['@call'];
+    if (typeof fnName !== 'string' || fnName.length === 0) {
+      errors.push('callAgentFunction.callFunction["@call"] must be a non-empty string');
+    } else if (fnName.startsWith('@')) {
+      errors.push(
+        `Reserved "@"-prefixed system function "${fnName}" must not be routed via callAgentFunction`
+      );
+    }
+  }
+  return { valid: errors.length === 0, errors };
+}
+

@@ -3343,6 +3343,8 @@
     window.__ICM_TEST_HOOKS__.renderSurface = renderSurface;
     window.__ICM_TEST_HOOKS__.mountSurface = mountSurface;
     window.__ICM_TEST_HOOKS__.resolveDynamic = resolveDynamic;
+    window.__ICM_TEST_HOOKS__.resolveDynamicString = resolveDynamicString;
+    window.__ICM_TEST_HOOKS__.coerceDynamicString = coerceDynamicString;
     window.__ICM_TEST_HOOKS__.evaluateFunctionCall = evaluateFunctionCall;
     window.__ICM_TEST_HOOKS__.isAllowedMediaUrl = isAllowedMediaUrl;
     window.__ICM_TEST_HOOKS__.resolveClientMediaUri = resolveClientMediaUri;
@@ -3413,10 +3415,11 @@
     if (typeof pointer !== "string") return pointer;
     if (!pointer.startsWith("/")) {
       const base = scopeData !== undefined ? scopeData : root;
+      if (pointer === "" || pointer === ".") return base;
       const parts = pointer.split("/").filter(Boolean);
       let cur = base;
       for (const p of parts) {
-        if (cur == null) return undefined;
+        if (cur == null || p === ".") continue;
         const key = p.replace(/~1/g, "/").replace(/~0/g, "~");
         if (isForbiddenPointerSegment(key)) return undefined;
         cur = cur[key];
@@ -3424,7 +3427,8 @@
       return cur;
     }
     if (pointer === "/") return root;
-    const parts = pointer.slice(1).split("/");
+    const parts = pointer.slice(1).split("/").filter(Boolean);
+    if (parts.length === 0) return root;
     let cur = root;
     for (const p of parts) {
       if (cur == null) return undefined;
@@ -3515,8 +3519,16 @@
       return rawTemplate.replace(/(\\?)\$\{([^}]+)\}/g, function (match, esc, expr) {
         if (esc === "\\") return match.slice(1);
         const trimmed = String(expr || "").trim();
-        if (trimmed === "@index") {
-          return String(typeof itemIndex === "number" ? itemIndex : 0);
+        if (trimmed === "null") {
+          return "";
+        }
+        if (trimmed === "true" || trimmed === "false") {
+          return trimmed;
+        }
+        const indexCallMatch = trimmed.match(/^@index(?:\(\s*(?:offset\s*:\s*(-?\d+))?\s*\))?$/);
+        if (indexCallMatch) {
+          const off = indexCallMatch[1] ? Number(indexCallMatch[1]) : 0;
+          return String((typeof itemIndex === "number" ? itemIndex : 0) + (Number.isNaN(off) ? 0 : off));
         }
         const resolved = resolvePointer(surface.dataModel, trimmed, scopeData);
         return stringifyInterpolated(resolved);
@@ -3574,6 +3586,17 @@
       return true;
     }
     return "";
+  }
+
+  function coerceDynamicString(resolved) {
+    if (resolved === null || resolved === undefined) return resolved;
+    if (typeof resolved === "string") return resolved;
+    if (typeof resolved === "object") return JSON.stringify(resolved);
+    return String(resolved);
+  }
+
+  function resolveDynamicString(val, surface, scopeData, itemIndex) {
+    return coerceDynamicString(resolveDynamic(val, surface, scopeData, itemIndex));
   }
 
   function resolveDynamic(val, surface, scopeData, itemIndex) {
@@ -4042,15 +4065,22 @@
   }
 
   function dispatchClientAction(surface, sourceComponentId, name, contextObj) {
+    const srcComp = surface && surface.components && surface.components[sourceComponentId];
+    const compCatalogId =
+      srcComp && typeof srcComp["@catalogId"] === "string" ? srcComp["@catalogId"].trim() : "";
+    const actionPayload = {
+      name: name,
+      surfaceId: surface.surfaceId,
+      sourceComponentId: sourceComponentId,
+      timestamp: new Date().toISOString(),
+      context: contextObj || {},
+    };
+    if (compCatalogId && compCatalogId !== surface.catalogId) {
+      actionPayload.catalogId = compCatalogId;
+    }
     const evt = {
       version: "1.0",
-      action: {
-        name: name,
-        surfaceId: surface.surfaceId,
-        sourceComponentId: sourceComponentId,
-        timestamp: new Date().toISOString(),
-        context: contextObj || {},
-      },
+      action: actionPayload,
     };
     actionLog.unshift(evt);
     if (name === "resetChecklist") {
@@ -6742,7 +6772,7 @@
 
     if (type === "Text") {
       const variant = resolveDynamic(comp.variant, surface, scopeData, itemIndex) || "body";
-      const rawText = String(resolveDynamic(comp.text, surface, scopeData, itemIndex) ?? "");
+      const rawText = String(resolveDynamicString(comp.text, surface, scopeData, itemIndex) ?? "");
       if (variant === "body" && rawText.indexOf("\n") === -1 && rawText.indexOf("\r") === -1) {
         const headingMatch = rawText.match(/^\s*(#{1,5})\s+(.+?)\s*#*\s*$/);
         if (headingMatch) {
@@ -6787,7 +6817,7 @@
       const el = document.createElement("span");
       const tone = resolveDynamic(comp.tone, surface, scopeData, itemIndex) || "neutral";
       el.className = "a2ui-badge " + tone;
-      el.textContent = String(resolveDynamic(comp.text, surface, scopeData, itemIndex) ?? "");
+      el.textContent = String(resolveDynamicString(comp.text, surface, scopeData, itemIndex) ?? "");
       return el;
     }
 
@@ -6798,7 +6828,7 @@
       if (typeof comp.child === "string") {
         btn.appendChild(renderComponentById(surface, comp.child, scopeData, scopePath, itemIndex));
       } else {
-        btn.textContent = String(resolveDynamic(comp.label ?? comp.text, surface, scopeData, itemIndex) || "Action");
+        btn.textContent = String(resolveDynamicString(comp.label ?? comp.text, surface, scopeData, itemIndex) || "Action");
       }
       btn.addEventListener("click", () => {
         if (comp.action && comp.action.event) {
@@ -6823,7 +6853,7 @@
       input.type = "checkbox";
       input.checked = checkedVal;
       const span = document.createElement("span");
-      span.textContent = String(resolveDynamic(comp.label, surface, scopeData, itemIndex) ?? "").replace(
+      span.textContent = String(resolveDynamicString(comp.label, surface, scopeData, itemIndex) ?? "").replace(
         /^\s*(?:[-*+•]\s+(?:\[[ xX]\]\s+)?|\[[ xX]\]\s+)/,
         ""
       );
@@ -6851,7 +6881,7 @@
     if (type === "TextField") {
       const wrap = document.createElement("div");
       wrap.className = "a2ui-textfield";
-      const lbl = resolveDynamic(comp.label, surface, scopeData, itemIndex);
+      const lbl = resolveDynamicString(comp.label, surface, scopeData, itemIndex);
       if (lbl) {
         const l = document.createElement("label");
         l.textContent = String(lbl);
@@ -6868,7 +6898,7 @@
       } else {
         input.type = "text";
       }
-      input.value = String(resolveDynamic(comp.value, surface, scopeData, itemIndex) ?? "");
+      input.value = String(resolveDynamicString(comp.value, surface, scopeData, itemIndex) ?? "");
       if (comp.placeholder) input.placeholder = String(comp.placeholder);
       input.addEventListener("input", () => {
         const bindPath =
