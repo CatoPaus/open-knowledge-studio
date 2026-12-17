@@ -379,6 +379,41 @@ export function curateOkfSources(
     }
   );
 
+  // Also strip un-replaced rejected [^id] footnotes and option.sourceIds from frontmatter x-okstudio-adjudications
+  if (normalizedRejectIds.length > 0 && Array.isArray(doc.frontmatter['x-okstudio-adjudications'])) {
+    for (const adj of doc.frontmatter['x-okstudio-adjudications'] as Array<Record<string, any>>) {
+      if (!adj || typeof adj !== 'object') continue;
+      for (const field of ['summary', 'note', 'selected'] as const) {
+        if (typeof adj[field] === 'string') {
+          let val = adj[field];
+          for (const rejId of normalizedRejectIds) {
+            val = removeSpecificFootnotePreservingBoundary(val, rejId);
+          }
+          adj[field] = val
+            .replace(/(?<=[\p{L}\p{N})*_`”"»'])[ \t]+(\[\^[A-Za-z0-9_\-]+\])/gu, '$1')
+            .replace(/(?<=[\p{L}\p{N})*_`\]”"»'])[ \t]+([.,;!?]|:(?!-))/gu, '$1')
+            .replace(/(?<=\S)[ \t]{2,}/g, ' ')
+            .trim();
+        }
+      }
+      if (Array.isArray(adj.options)) {
+        for (const opt of adj.options) {
+          if (!opt || typeof opt !== 'object') continue;
+          if (typeof opt.label === 'string') {
+            let lbl = opt.label;
+            for (const rejId of normalizedRejectIds) {
+              lbl = removeSpecificFootnotePreservingBoundary(lbl, rejId);
+            }
+            opt.label = lbl.replace(/(?<=\S)[ \t]{2,}/g, ' ').trim();
+          }
+          if (Array.isArray(opt.sourceIds)) {
+            opt.sourceIds = opt.sourceIds.filter((sid: string) => !rejectSet.has(sid));
+          }
+        }
+      }
+    }
+  }
+
   // Ensure any newly added sources that weren't already cited inline (e.g. via `replaceSourceMap`) are weaved for 3-way parity
   if (addedSources.length > 0 || existingMatchIdsToWeave.length > 0) {
     const ensureInlineCitationWeaved = (fnId: string) => {

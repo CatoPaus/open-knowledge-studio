@@ -18176,6 +18176,45 @@ export async function runIcmSelfTests(): Promise<{ passed: number }> {
                       healedStage2Obj.quiz[0].options[1] === 'a) Første svaralternativ uten åpningsparentes',
                     'P9.ba unwraps ```yaml fenced Stage 1 frontmatter without losing sources[] or inline [^id] footnotes or swallowing ```mermaid blocks, and heals trailing dropped `)` in Stage 2 JSON strings'
                   );
+
+                  // Phase P9.bb: curateOkfSources strips un-replaced rejected [^id] from frontmatter x-okstudio-adjudications
+                  const adjRejDoc = [
+                    '---',
+                    'type: Regulatory Guide',
+                    'title: "Bryggen Adjudication Rejection"',
+                    'status: draft',
+                    'sources:',
+                    '  - id: riksantikvaren-bryggen',
+                    '    resource: https://riksantikvaren.no/bryggen',
+                    '    title: "Riksantikvaren"',
+                    '  - id: dead-secondary',
+                    '    resource: https://secondary.example/dead',
+                    '    title: "Dead Secondary"',
+                    'x-okstudio-adjudications:',
+                    '  - id: item-1',
+                    '    number: 1',
+                    '    kind: select-value',
+                    '    title: "Kildeavvik"',
+                    '    summary: "Primærkilde bekrefter tiltaket[^riksantikvaren-bryggen], mens eldre sekundærnotat avviker[^dead-secondary]."',
+                    '    options:',
+                    '      - label: "Primær[^riksantikvaren-bryggen]"',
+                    '        value: "Primaer"',
+                    '        sourceIds: [riksantikvaren-bryggen, dead-secondary]',
+                    '    status: open',
+                    '---',
+                    'Tekst med begge kilder[^riksantikvaren-bryggen][^dead-secondary].',
+                    '',
+                    '[^riksantikvaren-bryggen]: Riksantikvaren',
+                    '[^dead-secondary]: Dead Secondary',
+                  ].join('\n');
+                  const curatedAdjRej = curateOkfSources(adjRejDoc, {
+                    rejectSourceIds: ['dead-secondary'],
+                  });
+                  assert(
+                    !curatedAdjRej.markdown.includes('dead-secondary') &&
+                      curatedAdjRej.markdown.includes('[^riksantikvaren-bryggen]'),
+                    'P9.bb curateOkfSources strips un-replaced rejected [^id] and option.sourceIds from frontmatter x-okstudio-adjudications'
+                  );
                 }
               }
             } finally {

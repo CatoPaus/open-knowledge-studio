@@ -2028,11 +2028,17 @@ export async function generateFlashTtsAudioInteraction(
     }
 
     try {
+      // Pad with 180 ms trailing room tone AFTER raw PCM cutoff verification so gemini-decision-2 evaluates
+      // the exact listener-facing WAV tail without flagging tight post-release EOF trims as clipped speech
+      const qaAudioBuf =
+        candidate.mimeType === 'audio/wav'
+          ? ensureWavTrailingSilence(candidate.audioBuffer)
+          : candidate.audioBuffer;
       const tailWav =
         candidate.mimeType === 'audio/wav'
-          ? sliceWavTailSeconds(candidate.audioBuffer, 4.5)
-          : candidate.audioBuffer;
-      const hasZoomedTailClip = tailWav !== candidate.audioBuffer;
+          ? sliceWavTailSeconds(qaAudioBuf, 4.5)
+          : qaAudioBuf;
+      const hasZoomedTailClip = tailWav !== qaAudioBuf;
       const qaInputParts: DecisionContentBlock[] = hasZoomedTailClip
         ? [
             {
@@ -2042,7 +2048,7 @@ export async function generateFlashTtsAudioInteraction(
             {
               type: 'audio',
               mime_type: candidate.mimeType,
-              data: candidate.audioBuffer.toString('base64'),
+              data: qaAudioBuf.toString('base64'),
             },
             {
               type: 'text',
@@ -2062,7 +2068,7 @@ export async function generateFlashTtsAudioInteraction(
             {
               type: 'audio',
               mime_type: candidate.mimeType,
-              data: candidate.audioBuffer.toString('base64'),
+              data: qaAudioBuf.toString('base64'),
             },
             {
               type: 'text',
