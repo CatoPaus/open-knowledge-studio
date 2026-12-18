@@ -559,6 +559,7 @@ if (
       const rawMmTail = process.argv.slice(mmIdx + 1);
       const mmPositional: string[] = [];
       let concurrencyOverride: number | undefined;
+      const slotOverrides: string[] = [];
       for (let i = 0; i < rawMmTail.length; i++) {
         const tok = rawMmTail[i];
         if (tok === '--artifact-dir') {
@@ -571,6 +572,13 @@ if (
           i++;
           continue;
         }
+        if (tok === '--slot' && rawMmTail[i + 1] && !rawMmTail[i + 1].startsWith('--')) {
+          for (const part of rawMmTail[i + 1].split(',').map((s) => s.trim()).filter(Boolean)) {
+            if (!slotOverrides.includes(part)) slotOverrides.push(part);
+          }
+          i++;
+          continue;
+        }
         if (tok.startsWith('--')) continue;
         mmPositional.push(tok);
       }
@@ -579,6 +587,7 @@ if (
         const stage3Result = await runStage3Flow({
           workspaceRoot: './workspace',
           runId: targetRunId,
+          ...(slotOverrides.length > 0 ? { slotIds: slotOverrides } : {}),
           concurrency: concurrencyOverride,
           dryRun: isDryRun,
           artifactDir: process.env.AGY_ARTIFACT_DIR || undefined,

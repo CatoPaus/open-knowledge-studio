@@ -489,6 +489,7 @@ export async function runStage3Flow(input: {
   runId?: string;
   promptName?: string;
   promptDir?: string;
+  slotIds?: string[];
   concurrency?: number;
   dryRun?: boolean;
   artifactDir?: string;
@@ -689,7 +690,7 @@ export async function runStage3Flow(input: {
   ];
 
   const usedVisualFactsAcrossSlots = new Set<string>();
-  const slots: VisualSlotSpec[] = rawSlots.map((slot) => {
+  const allSlots: VisualSlotSpec[] = rawSlots.map((slot) => {
     const topologyGuidance = buildTextFreeTopologyVisualGuidance(slot.diagram);
     const groundedFacts = extractSpanGroundedVisualFactsForSlot({
       slotQuery: `${slot.itemTitle} ${slot.subtitleOrBasis} ${slot.sceneFocus}`,
@@ -788,6 +789,19 @@ export async function runStage3Flow(input: {
       promptText,
     };
   });
+
+  const requestedSlotSet =
+    Array.isArray(input.slotIds) && input.slotIds.length > 0
+      ? new Set(input.slotIds.map((s) => String(s || '').trim()).filter(Boolean))
+      : null;
+  const slots: VisualSlotSpec[] = requestedSlotSet
+    ? allSlots.filter((s) => requestedSlotSet.has(s.slotId))
+    : allSlots;
+  if (requestedSlotSet && slots.length === 0) {
+    throw new Error(
+      `Stage 3 --slot filter (${Array.from(requestedSlotSet).join(', ')}) matched 0 slots (available: ${allSlots.map((s) => s.slotId).join(', ')}).`
+    );
+  }
 
   const stage3Dir = path.join(runDir, 'stages', '03_visuals');
   const stage3OutDir = path.join(stage3Dir, 'output');
@@ -946,18 +960,18 @@ export async function runStage3Flow(input: {
                     type: 'image',
                     mime_type: curCandidate.mimeType,
                     data: curCandidate.imageBuffer.toString('base64'),
-                    resolution: 'medium',
+                    resolution: 'high',
                   },
                 ],
                 questions: {
                   has_embedded_text: {
                     type: 'noul',
                     instructions:
-                      'Does this generated illustration contain visible embedded words, pseudo-words, pseudo-text scribbles, readable signage, shopfront lettering, labels, or watermarks that violate a text-free visual requirement?',
+                      'Does this generated illustration contain visible embedded words, standalone printed digits or numbers (including measurement markings on tools, spirit levels, rulers, gauges, vehicles, or clothing), pseudo-words, pseudo-text scribbles, readable signage, shopfront lettering, labels, or watermarks that violate a text-free visual requirement?',
                     trueDescription:
-                      'Readable or garbled letters, words, cursive pseudo-text scribbles, shopfront/facade signage, or watermarks are drawn inside the image.',
+                      'Readable or garbled letters, words, standalone printed digits/numbers (such as tool or gauge markings), cursive pseudo-text scribbles, shopfront/facade signage, or watermarks are drawn inside the image.',
                     falseDescription:
-                      'Clean text-free illustration using only geometric shapes, pictorial icons, blank facades, or abstract straight strokes on boards/documents.',
+                      'Clean text-free illustration using only geometric shapes, pictorial icons, unmarked tools, blank facades, or abstract straight strokes on boards/documents.',
                   },
                 },
               });
@@ -986,7 +1000,7 @@ export async function runStage3Flow(input: {
                 `[Stage 3 Visual QA]: Detected embedded text/scribbles in ${slot.slotId} (prob=${leakProb.toFixed(2)}) -> regenerating (${vQaAttempt + 1}/${maxVisualQaRetries}${dropReferenceForSignageBleed ? ', dropping signage-bearing reference photo' : ' with reinforced blank-facade constraint'})...`
               );
               const retryRes = await generateNanoBananaImageInteraction({
-                promptText: `${slot.promptText}\nCRITICAL CONSTRAINT: Render strictly zero letters, words, numbers, cursive pseudo-text scribbles, shopfront names, or signage anywhere on building facades, above ground-floor windows, or on documents, signs, and boards; paint all building lintels and signboards as clean blank wood, stone, or plaster surfaces and depict documents purely with geometric color blocks.`,
+                promptText: `${slot.promptText}\nCRITICAL CONSTRAINT: Render strictly zero letters, words, printed digits or numbers (including markings on tools, spirit levels, rulers, tape measures, gauges, or gear), cursive pseudo-text scribbles, shopfront names, or signage anywhere on building facades, above ground-floor windows, or on documents, signs, and boards; paint all building lintels, tools, and signboards as clean blank unmarked surfaces and depict documents purely with geometric color blocks.`,
                 model: resolvedModel,
                 aspectRatio,
                 imageSize,
@@ -1067,7 +1081,29 @@ export async function runStage3Flow(input: {
     Array.from({ length: Math.min(concurrency, slots.length) }, () => worker())
   );
 
-  const items = resultsByIdx.map((r) => r.item);
+  const generatedItems = resultsByIdx.map((r) => r.item);
+  const manifestPath = path.join(stage3OutDir, 'visuals_manifest.json');
+  let items: Stage3VisualManifestItem[] = generatedItems;
+  if (requestedSlotSet && fs.existsSync(manifestPath)) {
+    try {
+      const priorParsed = JSON.parse(fs.readFileSync(manifestPath, 'utf-8'));
+      if (Array.isArray(priorParsed?.items)) {
+        const priorBySlot = new Map<string, Stage3VisualManifestItem>();
+        for (const pit of priorParsed.items as Stage3VisualManifestItem[]) {
+          if (pit?.slotId) priorBySlot.set(pit.slotId, pit);
+        }
+        const freshBySlot = new Map<string, Stage3VisualManifestItem>();
+        for (const fit of generatedItems) {
+          freshBySlot.set(fit.slotId, fit);
+        }
+        items = allSlots
+          .map((s) => freshBySlot.get(s.slotId) || priorBySlot.get(s.slotId))
+          .filter((x): x is Stage3VisualManifestItem => Boolean(x));
+      }
+    } catch {
+      items = generatedItems;
+    }
+  }
   const allThoughts = resultsByIdx.flatMap((r) => r.thoughts);
   const aggUsage: InteractionUsageTelemetry = resultsByIdx.reduce(
     (acc, r) => ({
@@ -1080,7 +1116,6 @@ export async function runStage3Flow(input: {
   );
   const durationMs = Date.now() - startTimeMs;
 
-  const manifestPath = path.join(stage3OutDir, 'visuals_manifest.json');
   fs.writeFileSync(
     manifestPath,
     JSON.stringify(

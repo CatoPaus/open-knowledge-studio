@@ -18911,6 +18911,7 @@ export async function runIcmSelfTests(): Promise<{ passed: number }> {
                       process.env.GEMINI_API_KEY = 'test-p9bf-key';
                       const nanoImageRefCounts: number[] = [];
                       let visualQaCalls = 0;
+                      let seenHighResAndDigitQa = false;
                       let stage3ResP9bf: Awaited<ReturnType<typeof runStage3Flow>> | undefined;
                       let generatedHtmlNoHashHref = false;
                       try {
@@ -19013,6 +19014,17 @@ export async function runIcmSelfTests(): Promise<{ passed: number }> {
                           }
                           if (u === DECISIONS_API_URL) {
                             visualQaCalls++;
+                            const decBody = JSON.parse(String(reqInit?.body || '{}'));
+                            const decParts = Array.isArray(decBody?.input) ? decBody.input : [];
+                            const hasHighImg = decParts.some(
+                              (p: any) => p?.type === 'image' && p?.resolution === 'high'
+                            );
+                            const qInstr = String(
+                              decBody?.questions?.has_embedded_text?.instructions || ''
+                            );
+                            if (hasHighImg && qInstr.includes('standalone printed digits')) {
+                              seenHighResAndDigitQa = true;
+                            }
                             // Attempt 0 (with ref): 0.87; Retry 1 (with ref): 0.79; Retry 2 (ref dropped): 0.06
                             const leakScore = visualQaCalls === 1 ? 0.87 : visualQaCalls === 2 ? 0.79 : 0.06;
                             return new Response(
@@ -19059,6 +19071,7 @@ export async function runIcmSelfTests(): Promise<{ passed: number }> {
                           truncDetected[0]?.slotKey === 'trainingModules[3].narration' &&
                           nanoImageRefCounts.join(',') === '1,1,0' &&
                           visualQaCalls === 3 &&
+                          seenHighResAndDigitQa &&
                           stage3ResP9bf?.items[0]?.referenceAttribution === undefined,
                         `P9.bf enforces global [hidden] CSS & href-free PDF native button when hidden, strips truncated multi-dot grounding brackets, detects prematurely closed Stage 2 module narrations, and drops signage-bleeding referenceImages on Stage 3 Visual QA retry 2 (refCounts=${nanoImageRefCounts.join(',')}, qaCalls=${visualQaCalls}, trunc=${JSON.stringify(truncDetected.map((t) => t.slotKey))})`
                       );
