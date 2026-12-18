@@ -904,8 +904,11 @@ export async function runStage3Flow(input: {
       });
 
       // Checkpoint 4 — Multimodal Visual Text-Leak QA Gate (`gemini-decision-2` `0` output tokens)
+      // Evaluates Attempt 0 and up to 2 retries; if a reference photo itself bleeds real-world storefront/facade signage
+      // onto Retry 1, Retry 2 drops `referenceImages` and retains whichever take achieved the lowest `has_embedded_text` score.
       let qaTokens = 0;
       let regenerated = false;
+      let usedReferenceImagesOnBest = slot.referenceImages.length > 0;
       const wantsTextFree =
         contract.visualQa === true ||
         (contract.visualQa !== false &&
@@ -916,60 +919,99 @@ export async function runStage3Flow(input: {
         const vStack = resolveOksModelStack({ workspaceRoot: workspacePath });
         if (vStack.decisionProvider === 'google' || vStack.decisionProvider === 'openai') {
           try {
-            const qaBatch = await evaluateDecisions({
-              workspaceRoot: workspacePath,
-              stageDir: stage3Dir,
-              checkpoint: `03_visuals_qa_${slot.slotId}`,
-              allowGenerativeFallback: false,
-              input: [
-                {
-                  type: 'text',
-                  text: `Visual Brief (${slot.slotId}): ${slot.promptText.slice(0, 1500)}`,
+            const maxVisualQaRetries = slot.referenceImages.length > 0 ? 2 : 1;
+            const totalVisualUsage: InteractionUsageTelemetry = { ...imgRes.usage };
+            const allVisualThoughts: string[] = [...imgRes.thoughts];
+            let bestCandidate = imgRes;
+            let bestLeakProb = Number.POSITIVE_INFINITY;
+            let curCandidate = imgRes;
+            let curUsedReferenceImages = slot.referenceImages.length > 0;
+
+            for (let vQaAttempt = 0; vQaAttempt <= maxVisualQaRetries; vQaAttempt++) {
+              const checkpointName =
+                vQaAttempt === 0
+                  ? `03_visuals_qa_${slot.slotId}`
+                  : `03_visuals_qa_${slot.slotId}_retry${vQaAttempt}`;
+              const qaBatch = await evaluateDecisions({
+                workspaceRoot: workspacePath,
+                stageDir: stage3Dir,
+                checkpoint: checkpointName,
+                allowGenerativeFallback: false,
+                input: [
+                  {
+                    type: 'text',
+                    text: `Visual Brief (${slot.slotId}): ${slot.promptText.slice(0, 1500)}`,
+                  },
+                  {
+                    type: 'image',
+                    mime_type: curCandidate.mimeType,
+                    data: curCandidate.imageBuffer.toString('base64'),
+                    resolution: 'medium',
+                  },
+                ],
+                questions: {
+                  has_embedded_text: {
+                    type: 'noul',
+                    instructions:
+                      'Does this generated illustration contain visible embedded words, pseudo-words, pseudo-text scribbles, readable signage, shopfront lettering, labels, or watermarks that violate a text-free visual requirement?',
+                    trueDescription:
+                      'Readable or garbled letters, words, cursive pseudo-text scribbles, shopfront/facade signage, or watermarks are drawn inside the image.',
+                    falseDescription:
+                      'Clean text-free illustration using only geometric shapes, pictorial icons, blank facades, or abstract straight strokes on boards/documents.',
+                  },
                 },
-                {
-                  type: 'image',
-                  mime_type: imgRes.mimeType,
-                  data: imgRes.imageBuffer.toString('base64'),
-                  resolution: 'medium',
-                },
-              ],
-              questions: {
-                has_embedded_text: {
-                  type: 'noul',
-                  instructions:
-                    'Does this generated illustration contain visible embedded words, pseudo-words, pseudo-text scribbles, readable signage, labels, or watermarks that violate a text-free visual requirement?',
-                  trueDescription:
-                    'Readable or garbled letters, words, cursive pseudo-text scribbles, signage, or watermarks are drawn inside the image.',
-                  falseDescription:
-                    'Clean text-free illustration using only geometric shapes, pictorial icons, or abstract straight strokes on boards/documents.',
-                },
-              },
-            });
-            qaTokens += qaBatch.usage.totalTokens;
-            const leakProb = qaBatch.answers.has_embedded_text?.noul ?? 0;
-            if (leakProb >= 0.65) {
+              });
+              qaTokens += qaBatch.usage.totalTokens;
+              const leakProb = qaBatch.answers.has_embedded_text?.noul ?? 0;
+              if (leakProb < bestLeakProb) {
+                bestLeakProb = leakProb;
+                bestCandidate = curCandidate;
+                usedReferenceImagesOnBest = curUsedReferenceImages;
+              }
+              if (leakProb < 0.65) {
+                bestCandidate = curCandidate;
+                usedReferenceImagesOnBest = curUsedReferenceImages;
+                break;
+              }
+              if (vQaAttempt >= maxVisualQaRetries) {
+                console.warn(
+                  `[Stage 3 Visual QA]: ${slot.slotId} remained above text-leak threshold after ${maxVisualQaRetries} retries (prob=${leakProb.toFixed(2)}) — keeping cleanest take (minProb=${bestLeakProb.toFixed(2)}).`
+                );
+                break;
+              }
+
+              const dropReferenceForSignageBleed =
+                vQaAttempt >= 1 && slot.referenceImages.length > 0;
               console.warn(
-                `[Stage 3 Visual QA]: Detected embedded text/scribbles in ${slot.slotId} (prob=${leakProb.toFixed(2)}) -> regenerating once with reinforced text-free constraint...`
+                `[Stage 3 Visual QA]: Detected embedded text/scribbles in ${slot.slotId} (prob=${leakProb.toFixed(2)}) -> regenerating (${vQaAttempt + 1}/${maxVisualQaRetries}${dropReferenceForSignageBleed ? ', dropping signage-bearing reference photo' : ' with reinforced blank-facade constraint'})...`
               );
               const retryRes = await generateNanoBananaImageInteraction({
-                promptText: `${slot.promptText}\nCRITICAL CONSTRAINT: Render strictly zero letters, words, numbers, cursive pseudo-text scribbles, labels, or signage anywhere in the scene; depict any pages, notebooks, signs, or boards purely with blank geometric shapes.`,
+                promptText: `${slot.promptText}\nCRITICAL CONSTRAINT: Render strictly zero letters, words, numbers, cursive pseudo-text scribbles, shopfront names, or signage anywhere on building facades, above ground-floor windows, or on documents, signs, and boards; paint all building lintels and signboards as clean blank wood, stone, or plaster surfaces and depict documents purely with geometric color blocks.`,
                 model: resolvedModel,
                 aspectRatio,
                 imageSize,
-                ...(slot.referenceImages.length > 0 ? { referenceImages: slot.referenceImages } : {}),
+                ...(!dropReferenceForSignageBleed && slot.referenceImages.length > 0
+                  ? { referenceImages: slot.referenceImages }
+                  : {}),
               });
               regenerated = true;
-              imgRes = {
-                ...retryRes,
-                thoughts: [...imgRes.thoughts, ...retryRes.thoughts],
-                usage: {
-                  inputTokens: imgRes.usage.inputTokens + retryRes.usage.inputTokens,
-                  thoughtsTokens: imgRes.usage.thoughtsTokens + retryRes.usage.thoughtsTokens,
-                  outputTokens: imgRes.usage.outputTokens + retryRes.usage.outputTokens,
-                  totalTokens: imgRes.usage.totalTokens + retryRes.usage.totalTokens,
-                },
-              };
+              curCandidate = retryRes;
+              curUsedReferenceImages =
+                !dropReferenceForSignageBleed && slot.referenceImages.length > 0;
+              for (const th of retryRes.thoughts) {
+                if (!allVisualThoughts.includes(th)) allVisualThoughts.push(th);
+              }
+              totalVisualUsage.inputTokens += retryRes.usage.inputTokens;
+              totalVisualUsage.thoughtsTokens += retryRes.usage.thoughtsTokens;
+              totalVisualUsage.outputTokens += retryRes.usage.outputTokens;
+              totalVisualUsage.totalTokens += retryRes.usage.totalTokens;
             }
+
+            imgRes = {
+              ...bestCandidate,
+              thoughts: allVisualThoughts,
+              usage: totalVisualUsage,
+            };
           } catch {
             // Non-fatal: keep generated image if multimodal decision QA is unavailable
           }
@@ -1009,7 +1051,9 @@ export async function runStage3Flow(input: {
           imageSize,
           ...(slot.topologyGuidance ? { hasTopologyGuidance: true } : {}),
           ...(slot.groundedFacts.length > 0 ? { groundedFactsCount: slot.groundedFacts.length } : {}),
-          ...(slot.referenceAttribution ? { referenceAttribution: slot.referenceAttribution } : {}),
+          ...(usedReferenceImagesOnBest && slot.referenceAttribution
+            ? { referenceAttribution: slot.referenceAttribution }
+            : {}),
         },
         thoughts: imgRes.thoughts.map((t) => `[${slot.slotId}] ${t}`),
         usage: imgRes.usage,

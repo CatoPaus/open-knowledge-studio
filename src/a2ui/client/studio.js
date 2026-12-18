@@ -10691,12 +10691,20 @@
       bannerEl.textContent = sandboxed ? tClient(surf, "pdfSandboxNotice") : "";
     }
     if (pdfOpenNativeLink) {
-      if (!sandboxed && rawUrl) {
+      if (!sandboxed && /^https?:\/\//i.test(rawUrl)) {
+        if (typeof pdfOpenNativeLink.setAttribute === "function") {
+          pdfOpenNativeLink.setAttribute("href", rawUrl);
+        }
         pdfOpenNativeLink.href = rawUrl;
         pdfOpenNativeLink.hidden = false;
         pdfOpenNativeLink.textContent = tClient(surf, "openExternalPdfBtn");
       } else {
         pdfOpenNativeLink.hidden = true;
+        if (typeof pdfOpenNativeLink.removeAttribute === "function") {
+          pdfOpenNativeLink.removeAttribute("href");
+        } else {
+          pdfOpenNativeLink.href = "";
+        }
       }
     }
 

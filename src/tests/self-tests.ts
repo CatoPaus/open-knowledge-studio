@@ -9,7 +9,7 @@ import { type OkfAdjudicationItem, appendBundleLog, applyIntermissionAdjudicatio
 import { OKF_VIZ_CSS, OKF_VIZ_JS, detectIcmDomainMode, detectIcmLanguage, generateBundleVisualization, walkBundleConcepts } from '../viz/index.js';
 import { A2UI_BASIC_CATALOG_ID, A2UI_ICM_CATALOG_ID, A2UI_PING_PONG_MAX_HEADER_SIZE, A2UI_STUDIO_CSS, A2UI_STUDIO_JS, type A2uiEnvelopeMessage, type A2uiUpdateComponentsMessage, type A2uiUpdateDataModelMessage, DEFAULT_MAX_ARTIFACT_AUDIO_BYTES, DEFAULT_TARGET_ARTIFACT_HTML_BYTES, cleanChecklistLabel, closeActiveA2uiPingPongListener, extractChecklistGroupsFromMarkdown, extractDiagramsFromMarkdown, generateA2uiSurface, hasAntigravityBrowserCapability, isAllowedA2uiMediaUrl, normalizeStage2ForA2ui, normalizeVerdictStatus, setJsonPointer, startA2uiPingPongListener, syncA2uiToArtifactDir, validateA2uiCallAgentFunctionMessage, validateA2uiSurfaceMessages } from '../a2ui/index.js';
 import { checkOkfBundleDrift, checkUpstreamSpecs, computeNormalizedSourceSha256, formatIcmPipelineStatus, formatOkfBundleDrift, getIcmPipelineStatus, getOkfBundleInventory, validateIcmWorkspace } from '../ops/index.js';
-import { type VerifyOkfOptions, buildDefaultVoiceLockPrompt, buildStage2AdjudicationsPreamble, classifyBlockRegisterHeuristic, directSemanticDualVoiceAssignment, enforceSemanticDualVoiceSlotBalance, ensureWorkspaceLocaleConfig, extractAttestedDottedAbbreviations, healTrailingUnclosedParenthesis, loadWorkspaceLayers, loadWorkspaceLayersWithDecisionRanking, mergeConsecutiveSpeakerTurns, prepareTextForStudioTts, resolveDownstreamRunId, resolveStage1PublicGapsFlow, resolveStage4LanguageCode, resolveStage4VoiceDesignPrompt, runStage1Flow, runStage2Flow, runStage3Flow, runStage4Flow, sanitizeSpokenJson, sanitizeTtsStyleInstruction, segmentStage4DialogueTurns, selectStage1GapCandidates, stripTrailingJsonDelimiterLeak, verifyOkfConcept } from '../pipeline/index.js';
+import { type VerifyOkfOptions, buildDefaultVoiceLockPrompt, buildStage2AdjudicationsPreamble, classifyBlockRegisterHeuristic, directSemanticDualVoiceAssignment, enforceSemanticDualVoiceSlotBalance, ensureWorkspaceLocaleConfig, extractAttestedDottedAbbreviations, findTruncatedStage2ProseFields, healTrailingUnclosedParenthesis, loadWorkspaceLayers, loadWorkspaceLayersWithDecisionRanking, mergeConsecutiveSpeakerTurns, prepareTextForStudioTts, resolveDownstreamRunId, resolveStage1PublicGapsFlow, resolveStage4LanguageCode, resolveStage4VoiceDesignPrompt, runStage1Flow, runStage2Flow, runStage3Flow, runStage4Flow, sanitizeSpokenJson, sanitizeTtsStyleInstruction, segmentStage4DialogueTurns, selectStage1GapCandidates, stripTrailingJsonDelimiterLeak, verifyOkfConcept } from '../pipeline/index.js';
 
 const NB_NO_TEST_LOCALE: Partial<IcmLocalePack> = {
   bcp47: 'nb-NO',
@@ -11207,7 +11207,7 @@ export async function runIcmSelfTests(): Promise<{ passed: number }> {
           s4TraceExists &&
           s3QaRes.success === true &&
           imageGenCalls === 2 &&
-          visualQaCalls === 1 &&
+          visualQaCalls === 2 &&
           s3TraceExists,
         `P9.e directSemanticDualVoiceAssignment routes dual-voice blocks at 0 output tokens via gemini-decision-1, and runStage3Flow (visualQa: true) auto-regenerates images failing has_embedded_text > 0.80`
       );
@@ -11545,7 +11545,7 @@ export async function runIcmSelfTests(): Promise<{ passed: number }> {
           cspCaptured.length === 1 &&
           cspCaptured[0]?.id === 'standards-guide-pdf' &&
           p9gImgGenCount === 2 &&
-          gMeta.stage3Telemetry?.visualQa?.decisionTokens === 600 &&
+          gMeta.stage3Telemetry?.visualQa?.decisionTokens === 1200 &&
           gMeta.stage3Telemetry?.visualQa?.regeneratedSlots?.includes('overview'),
         `P9.g extractIntermissionAdjudications extracts quoted/numeric GFM conflict-cell values with full source attribution, cleanGroundingLinks reports CSP-blocked PDF source IDs, and runStage3Flow regenerates scribble leaks at >= 0.65 with meta.stage3Telemetry.visualQa`
       );
@@ -18843,6 +18843,226 @@ export async function runIcmSelfTests(): Promise<{ passed: number }> {
                         driftRetryRes?.qaTelemetry?.retriedSegments === 1,
                       `P9.be preserves single-sentence verbatim articulation clauses in condenseVoiceDesignPromptForRetry, rejects colloquial sample_audio locks, detects orthographic/morphological word-ending drift in 04_audio_qa, and escalates DEFAULT_LOCKED_VOICE_VERBATIM_STYLE on retry (retryPrompt="${preservedRetryPrompt}", retryStyles=${JSON.stringify(capturedRetryStyles)})`
                     );
+
+                    // Phase P9.bf: PDF Modal `[hidden]` CSS & Safe `href`, Stage 1 Gap Grounding-Bracket Cleanup,
+                    // Stage 2 Truncated Prose Detection, and Stage 3 Visual QA 2-Retry Reference-Signage Fallback
+                    {
+                      const hasGlobalHiddenCss = /\[hidden\]\s*\{\s*display:\s*none\s*!important;\s*\}/.test(
+                        A2UI_STUDIO_CSS
+                      );
+
+                      const cleanedTruncBracket = await cleanGroundingLinks(
+                        [
+                          '---',
+                          'type: Regulatory Guide',
+                          'title: "Clinic Hours Test"',
+                          'status: draft',
+                          'sources:',
+                          '  - id: clinic-2026',
+                          '    resource: https://agency.example.org/clinic',
+                          '    title: "Official Clinic Notice"',
+                          '---',
+                          '# Clinic Hours Test\n\nWalk-in urgent care operates Monday through Friday[^clinic-2026] [2.3.1, 2.3.2, 2.',
+                        ].join('\n')
+                      );
+                      const gapBaseDoc = [
+                        '---',
+                        'type: Regulatory Guide',
+                        'title: "Clinic Hours Gap Base"',
+                        'status: draft',
+                        'sources:',
+                        '  - id: clinic-2026',
+                        '    resource: https://agency.example.org/clinic',
+                        '    title: "Official Clinic Notice"',
+                        '---',
+                        '# Clinic Hours Gap Base\n\n## 6. Open Evidence Gaps\n\n1. **Clinic Operating Hours:** Verify current walk-in hours[^clinic-2026].\n\n[^clinic-2026]: Official Clinic Notice',
+                      ].join('\n');
+                      const gapMergedP9bf = mergeStage1PublicGapAddendum(
+                        gapBaseDoc,
+                        '- [GAP:1] **Clinic Operating Hours:** Walk-in urgent care runs Monday through Friday 1:00 p.m. to 3:30 p.m.[^clinic-2026] [2.3.1, 2.3.2, 2.',
+                        selectStage1GapCandidates(parseOkfDocument(gapBaseDoc)),
+                        'gemini-4-neon',
+                        '2026-12-18T06:30:00Z'
+                      );
+
+                      const longModProse = 'A'.repeat(450) + ' complete verified sentence one. ' + 'B'.repeat(500) + ' complete verified sentence two.';
+                      const truncDetected = findTruncatedStage2ProseFields({
+                        title: 'Safety Course',
+                        scriptBody: longModProse,
+                        trainingModules: [
+                          { moduleNumber: 1, title: 'M1', narration: longModProse },
+                          { moduleNumber: 2, title: 'M2', narration: longModProse },
+                          { moduleNumber: 3, title: 'M3', narration: longModProse },
+                          {
+                            moduleNumber: 4,
+                            title: 'M4',
+                            narration:
+                              'Visitors must secure all food items properly[^src-1]. Under binding regulation,',
+                            slideCues: ['Keep within 6 feet of an awake person', 'Never leave coolers overnight'],
+                            actionItem: 'Latch every metal storage locker before dusk.',
+                          },
+                        ],
+                      });
+
+                      // Verify Stage 3 `03_visuals_qa` 2-retry loop drops signage-bleeding `referenceImages` on final retry
+                      const tmpP9bfDir = fs.mkdtempSync(path.join(os.tmpdir(), 'icm-p9bf-'));
+                      const origFetchP9bf = globalThis.fetch;
+                      const origKeyP9bf = process.env.GEMINI_API_KEY;
+                      process.env.GEMINI_API_KEY = 'test-p9bf-key';
+                      const nanoImageRefCounts: number[] = [];
+                      let visualQaCalls = 0;
+                      let stage3ResP9bf: Awaited<ReturnType<typeof runStage3Flow>> | undefined;
+                      let generatedHtmlNoHashHref = false;
+                      try {
+                        const wsDir = path.join(tmpP9bfDir, 'workspace');
+                        const promptsDir = path.join(tmpP9bfDir, 'prompts');
+                        const runId = 'p9bf-visual-retry-1797600000000';
+                        const s1Out = path.join(wsDir, 'runs', runId, 'stages', '01_research', 'output');
+                        const s2Out = path.join(wsDir, 'runs', runId, 'stages', '02_script', 'output');
+                        const assetsDir = path.join(wsDir, 'assets');
+                        fs.mkdirSync(s1Out, { recursive: true });
+                        fs.mkdirSync(s2Out, { recursive: true });
+                        fs.mkdirSync(assetsDir, { recursive: true });
+                        fs.mkdirSync(promptsDir, { recursive: true });
+
+                        // Minimal valid 1x1 PNG reference image
+                        const tinyPng = Buffer.from(
+                          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+                          'base64'
+                        );
+                        fs.writeFileSync(path.join(assetsDir, 'ref_facade.png'), tinyPng);
+                        fs.writeFileSync(
+                          path.join(assetsDir, 'open_license_manifest.json'),
+                          JSON.stringify(
+                            {
+                              assets: [
+                                {
+                                  file: 'ref_facade.png',
+                                  license: 'Public Domain',
+                                  sourceUrl: 'https://commons.example.org/wiki/File:Facade.png',
+                                  title: 'Historic Waterfront Facade',
+                                  slots: ['overview'],
+                                },
+                              ],
+                            },
+                            null,
+                            2
+                          ),
+                          'utf-8'
+                        );
+                        fs.writeFileSync(
+                          path.join(s1Out, 'research_summary.md'),
+                          gapBaseDoc,
+                          'utf-8'
+                        );
+                        fs.writeFileSync(
+                          path.join(s2Out, 'script_draft.json'),
+                          JSON.stringify({
+                            title: 'Waterfront Conservation',
+                            scriptBody: 'Timber buildings stand along the harbor quay.',
+                            overviewVisualPrompt:
+                              'Clean architectural illustration of timber waterfront buildings with strictly zero embedded text or signage.',
+                            trainingModules: [],
+                          }),
+                          'utf-8'
+                        );
+                        fs.writeFileSync(
+                          path.join(promptsDir, '03_visuals.md'),
+                          [
+                            '---',
+                            'model: gemini-nano-banana-3',
+                            'aspectRatio: "16:9"',
+                            'imageSize: "1K"',
+                            'output:',
+                            '  format: image',
+                            '---',
+                            '{{visualPrompt}}',
+                          ].join('\n'),
+                          'utf-8'
+                        );
+
+                        globalThis.fetch = (async (reqUrl: RequestInfo | URL, reqInit?: RequestInit) => {
+                          const u = String(reqUrl);
+                          if (u === INTERACTIONS_API_URL) {
+                            const body = JSON.parse(String(reqInit?.body || '{}'));
+                            const parts = Array.isArray(body?.input?.[0]?.content)
+                              ? body.input[0].content
+                              : [];
+                            const imgCount = parts.filter((p: any) => p?.type === 'image').length;
+                            nanoImageRefCounts.push(imgCount);
+                            return new Response(
+                              JSON.stringify({
+                                id: `img_p9bf_${nanoImageRefCounts.length}`,
+                                status: 'completed',
+                                steps: [
+                                  {
+                                    type: 'model_output',
+                                    content: [
+                                      {
+                                        type: 'image',
+                                        mime_type: 'image/png',
+                                        data: tinyPng.toString('base64'),
+                                      },
+                                    ],
+                                  },
+                                ],
+                                usage: { total_input_tokens: 40, total_output_tokens: 80, total_tokens: 120 },
+                              }),
+                              { status: 200, headers: { 'content-type': 'application/json' } }
+                            );
+                          }
+                          if (u === DECISIONS_API_URL) {
+                            visualQaCalls++;
+                            // Attempt 0 (with ref): 0.87; Retry 1 (with ref): 0.79; Retry 2 (ref dropped): 0.06
+                            const leakScore = visualQaCalls === 1 ? 0.87 : visualQaCalls === 2 ? 0.79 : 0.06;
+                            return new Response(
+                              JSON.stringify({
+                                model: GEMINI_DECISION_MODEL,
+                                answers: {
+                                  has_embedded_text: { noul: leakScore },
+                                },
+                                usage: { total_input_tokens: 55, total_output_tokens: 0, total_tokens: 55 },
+                              }),
+                              { status: 200, headers: { 'content-type': 'application/json' } }
+                            );
+                          }
+                          throw new Error(`Unexpected fetch in P9.bf: ${u}`);
+                        }) as typeof fetch;
+
+                        stage3ResP9bf = await runStage3Flow({
+                          workspaceRoot: wsDir,
+                          runId,
+                          promptDir: promptsDir,
+                          concurrency: 1,
+                        });
+                        const builtHtml = fs.readFileSync(
+                          path.join(wsDir, 'runs', runId, 'a2ui.html'),
+                          'utf-8'
+                        );
+                        generatedHtmlNoHashHref =
+                          builtHtml.includes('id="a2ui-pdf-open-native"') &&
+                          !builtHtml.includes('id="a2ui-pdf-open-native" href="#"');
+                      } finally {
+                        globalThis.fetch = origFetchP9bf;
+                        if (origKeyP9bf === undefined) delete process.env.GEMINI_API_KEY;
+                        else process.env.GEMINI_API_KEY = origKeyP9bf;
+                        fs.rmSync(tmpP9bfDir, { recursive: true, force: true });
+                      }
+
+                      assert(
+                        hasGlobalHiddenCss &&
+                          generatedHtmlNoHashHref &&
+                          !cleanedTruncBracket.includes('[2.3.1') &&
+                          !gapMergedP9bf.markdown.includes('[2.3.1') &&
+                          gapMergedP9bf.resolvedGapIds.length === 1 &&
+                          truncDetected.length === 1 &&
+                          truncDetected[0]?.slotKey === 'trainingModules[3].narration' &&
+                          nanoImageRefCounts.join(',') === '1,1,0' &&
+                          visualQaCalls === 3 &&
+                          stage3ResP9bf?.items[0]?.referenceAttribution === undefined,
+                        `P9.bf enforces global [hidden] CSS & href-free PDF native button when hidden, strips truncated multi-dot grounding brackets, detects prematurely closed Stage 2 module narrations, and drops signage-bleeding referenceImages on Stage 3 Visual QA retry 2 (refCounts=${nanoImageRefCounts.join(',')}, qaCalls=${visualQaCalls}, trunc=${JSON.stringify(truncDetected.map((t) => t.slotKey))})`
+                      );
+                    }
                   }
                 }
               }

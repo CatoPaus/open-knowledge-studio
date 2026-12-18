@@ -1832,6 +1832,8 @@ export async function cleanGroundingLinks(
     );
     b = b.replace(/[ \t]+([.,;!?])/g, '$1');
     b = b.replace(/(\[\^[A-Za-z0-9_\-]+\])(?=[\p{L}\p{N}])/gu, '$1 ');
+    // Strip internal multi-dot Google Search grounding chunk index brackets (`[2.3.1, 2.3.2]` or truncated EOF `[2.3.1, 2.3.2, 2.`)
+    b = b.replace(/[ \t]*\[\d+\.\d+\.\d+(?:,\s*\d+(?:\.\d+)*)*\.?(?:\]|[ \t]*(?=\r?\n|$))/g, '');
     return b;
   });
 
@@ -3826,9 +3828,12 @@ export function mergeStage1PublicGapAddendum(
         )
       );
       if (citedIds.length > 0 && verifiedDeepEntries.length < 4) {
-        const cleanDeep = restDeep.replace(/\[\^([A-Za-z0-9_\-]+)\]/g, (m, id) =>
-          validSourceIdSet.has(id) ? m : ''
-        );
+        const cleanDeep = restDeep
+          .replace(/\[\^([A-Za-z0-9_\-]+)\]/g, (m, id) =>
+            validSourceIdSet.has(id) ? m : ''
+          )
+          .replace(/[ \t]*\[\d+\.\d+\.\d+(?:,\s*\d+(?:\.\d+)*)*\.?(?:\]|[ \t]*$)/g, '')
+          .trim();
         verifiedDeepEntries.push({
           bulletLine: `> - ${cleanDeep}`,
           citedIds,
@@ -3861,10 +3866,12 @@ export function mergeStage1PublicGapAddendum(
     );
     if (citedIds.length === 0) continue;
 
-    // Strip any unverified footnote token that did not resolve to baseSources (and any duplicate inline [SELECT:...] tag)
+    // Strip any unverified footnote token that did not resolve to baseSources, internal multi-dot search-grounding brackets, and duplicate inline [SELECT:...] tags
     const cleanRest = restText
       .replace(/^\[SELECT:[^\]]+\]\s*/i, '')
-      .replace(/\[\^([A-Za-z0-9_\-]+)\]/g, (m, id) => (validSourceIdSet.has(id) ? m : ''));
+      .replace(/\[\^([A-Za-z0-9_\-]+)\]/g, (m, id) => (validSourceIdSet.has(id) ? m : ''))
+      .replace(/[ \t]*\[\d+\.\d+\.\d+(?:,\s*\d+(?:\.\d+)*)*\.?(?:\]|[ \t]*$)/g, '')
+      .trim();
     let rawPlain = cleanRest
       .replace(/\[\^[A-Za-z0-9_\-]+\]/g, '')
       .replace(/\*\*/g, '')

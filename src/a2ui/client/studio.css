@@ -446,6 +446,10 @@ body {
 .a2ui-badge.accent { background: var(--accent-soft-bg); color: var(--accent-soft-fg); border-color: var(--accent-soft-border); }
 .a2ui-badge.neutral { background: var(--surface-subtle); color: var(--text-secondary); border-color: var(--border-strong); }
 
+[hidden] {
+  display: none !important;
+}
+
 .a2ui-btn {
   display: inline-flex;
   align-items: center;

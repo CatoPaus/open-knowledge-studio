@@ -2237,7 +2237,7 @@ ${A2UI_STUDIO_CSS}
       </div>
       <div class="a2ui-pdf-reader-actions">
         <button class="a2ui-btn" id="a2ui-pdf-copy-url" type="button">${escapeA2uiHtml(loc.ui.copyUrlBtn)}</button>
-        <a class="a2ui-btn" id="a2ui-pdf-open-native" href="#" target="_blank" rel="noopener noreferrer" hidden>${escapeA2uiHtml(loc.ui.openExternalPdfBtn || '↗ Open PDF')}</a>
+        <a class="a2ui-btn" id="a2ui-pdf-open-native" target="_blank" rel="noopener noreferrer" hidden>${escapeA2uiHtml(loc.ui.openExternalPdfBtn || '↗ Open PDF')}</a>
         <button class="a2ui-btn" id="a2ui-close-pdf-reader" type="button">${escapeA2uiHtml(loc.ui.closeBtn)}</button>
       </div>
     </div>

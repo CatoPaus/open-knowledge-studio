@@ -1153,7 +1153,7 @@ async function executeStage1PublicGapPass(options: {
       store: false,
       promptText: gapPrompt,
       thinkingLevel: 'MEDIUM',
-      maxOutputTokens: 12288,
+      maxOutputTokens: 24576,
       includeThoughts: true,
       useGoogleSearch: true,
       outputFormat: 'text',
@@ -2145,6 +2145,127 @@ export function sanitizeSpokenJson<T>(
   return value;
 }
 
+export interface Stage2TruncatedProseField {
+  slotKey: string;
+  kind: 'overview' | 'module';
+  arrayKey?: string;
+  index?: number;
+  fieldKey: string;
+  title: string;
+  currentText: string;
+  cuesContext: string;
+  targetMinChars: number;
+}
+
+/**
+ * Deterministically detects Stage 2 structured-JSON prose fields (`scriptBody`, `spokenScript`,
+ * or module/pillar `narration` / `spokenNarration`) that closed prematurely mid-sentence
+ * (e.g. ending in a dangling comma/colon/hyphen `"Under federal law,"` or an abrupt fragment
+ * `< 18%` of the sibling module narration median).
+ */
+export function findTruncatedStage2ProseFields(
+  payload: unknown
+): Stage2TruncatedProseField[] {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return [];
+  const root = payload as Record<string, any>;
+  const out: Stage2TruncatedProseField[] = [];
+
+  const stripTrailingFootnotes = (s: string): string =>
+    s.replace(/(?:\s*\[\^[A-Za-z0-9_\-]+\])+\s*$/g, '').trim();
+
+  const isTruncatedProse = (
+    raw: string,
+    siblingMedianLen: number,
+    siblingCount: number
+  ): boolean => {
+    const core = stripTrailingFootnotes(raw);
+    if (!core) return false;
+    if (/[,;:\u2013\u2014\-]$/.test(core)) return true;
+    const hasTerminalPunct = /[.!?…\u3002\uFF01\uFF1F»”"')\]\p{Pf}]$/u.test(core);
+    if (!hasTerminalPunct) {
+      if (core.length < 360) return true;
+      if (siblingCount >= 3 && siblingMedianLen >= 800 && core.length < siblingMedianLen * 0.35) {
+        return true;
+      }
+    }
+    if (
+      core.length < 240 &&
+      siblingCount >= 3 &&
+      siblingMedianLen >= 1000 &&
+      core.length < siblingMedianLen * 0.18
+    ) {
+      return true;
+    }
+    return false;
+  };
+
+  for (const ovKey of ['scriptBody', 'spokenScript'] as const) {
+    const val = root[ovKey];
+    if (typeof val === 'string' && val.trim().length > 0) {
+      if (isTruncatedProse(val, 1200, 1)) {
+        const hl = Array.isArray(root.highlights) ? root.highlights.join(' | ') : '';
+        out.push({
+          slotKey: `overview.${ovKey}`,
+          kind: 'overview',
+          fieldKey: ovKey,
+          title: String(root.title || 'Overview'),
+          currentText: val,
+          cuesContext: hl,
+          targetMinChars: 900,
+        });
+      }
+    }
+  }
+
+  for (const arrKey of ['trainingModules', 'modules', 'pillars'] as const) {
+    const list = root[arrKey];
+    if (!Array.isArray(list) || list.length === 0) continue;
+    for (const fKey of ['narration', 'spokenNarration'] as const) {
+      const lengths = list
+        .map((m) => (m && typeof m[fKey] === 'string' ? stripTrailingFootnotes(m[fKey]).length : 0))
+        .filter((n) => n > 0)
+        .sort((a, b) => a - b);
+      if (lengths.length === 0) continue;
+      const medianLen = lengths[Math.floor(lengths.length / 2)];
+      const targetMin = Math.max(800, Math.min(2200, Math.round(medianLen * 0.75)));
+
+      list.forEach((mod, idx) => {
+        if (!mod || typeof mod !== 'object') return;
+        const val = mod[fKey];
+        if (typeof val !== 'string' || val.trim().length === 0) return;
+        if (isTruncatedProse(val, medianLen, lengths.length)) {
+          const cues = [
+            mod.legalBasis || mod.subtitle || '',
+            ...(Array.isArray(mod.slideCues)
+              ? mod.slideCues
+              : Array.isArray(mod.keyPoints)
+                ? mod.keyPoints
+                : Array.isArray(mod.bullets)
+                  ? mod.bullets
+                  : []),
+            mod.actionItem || '',
+          ]
+            .filter(Boolean)
+            .join('\n- ');
+          out.push({
+            slotKey: `${arrKey}[${idx}].${fKey}`,
+            kind: 'module',
+            arrayKey: arrKey,
+            index: idx,
+            fieldKey: fKey,
+            title: String(mod.title || mod.moduleTitle || `Module ${idx + 1}`),
+            currentText: val,
+            cuesContext: cues,
+            targetMinChars: targetMin,
+          });
+        }
+      });
+    }
+  }
+
+  return out;
+}
+
 function formatResearchForStage2Prompt(doc: OKFDocument, rawText: string): string {
   if (!doc.frontmatter || Object.keys(doc.frontmatter).length === 0) {
     return rawText;
@@ -2467,7 +2588,110 @@ export async function runStage2Flow(input: {
       JSON.parse(stage2Response.text),
       verifiedSourceIds,
       urlToSourceId
-    );
+    ) as Record<string, any>;
+
+    const truncatedProseFields = findTruncatedStage2ProseFields(parsedJson);
+    if (truncatedProseFields.length > 0) {
+      console.warn(
+        `[Stage 2 Prose Completeness Gate]: Detected ${truncatedProseFields.length} prematurely truncated prose field(s) (${truncatedProseFields.map((f) => f.slotKey).join(', ')}) -> running targeted LOW-thinking JSON completion repair...`
+      );
+      try {
+        const repairPrompt = [
+          'One or more prose narration fields in the Stage 2 JSON closed prematurely mid-sentence.',
+          'Complete each listed field into a full, multi-paragraph spoken studio narration grounded strictly in the verified Stage 1 OKF research below.',
+          'RULES:',
+          '- Preserve the opening sentence(s) from `currentText` and finish the thought + cover every bullet in `cuesContext` across 2–3 natural paragraphs ending in complete terminal sentence punctuation.',
+          '- Meet or exceed `targetMinChars` characters per repaired field.',
+          '- For non-`spoken*` fields (`scriptBody`, `narration`), retain inline `[^id]` footnotes strictly from the verified Stage 1 source IDs; for `spoken*` fields, omit footnote brackets.',
+          ...(toneGuide ? [`\nVOICE & TONE GUIDE:\n${toneGuide}`] : []),
+          `\nTRUNCATED FIELDS TO COMPLETE:\n${JSON.stringify(truncatedProseFields, null, 2)}`,
+          `\nVERIFIED STAGE 1 RESEARCH:\n${stage2ResearchInput}`,
+        ].join('\n');
+
+        const { result: repairRes } = await executeWithRetryAndFallback(
+          {
+            model: usedModel,
+            promptText: repairPrompt,
+            thinkingLevel: 'LOW',
+            maxOutputTokens: 16384,
+            includeThoughts: false,
+            useGoogleSearch: false,
+            outputFormat: 'json',
+            outputJsonSchema: {
+              type: 'object',
+              properties: {
+                repairs: {
+                  type: 'array',
+                  items: {
+                    type: 'object',
+                    properties: {
+                      slotKey: { type: 'string' },
+                      fullText: { type: 'string' },
+                    },
+                    required: ['slotKey', 'fullText'],
+                  },
+                },
+              },
+              required: ['repairs'],
+            },
+            store: false,
+          },
+          1
+        );
+
+        stage2Response.usage.inputTokens += repairRes.usage.inputTokens;
+        stage2Response.usage.thoughtsTokens += repairRes.usage.thoughtsTokens;
+        stage2Response.usage.outputTokens += repairRes.usage.outputTokens;
+        stage2Response.usage.totalTokens += repairRes.usage.totalTokens;
+
+        const parsedRepair = JSON.parse(repairRes.text) as {
+          repairs?: Array<{ slotKey?: string; fullText?: string }>;
+        };
+        const repairByKey = new Map<string, string>();
+        for (const item of parsedRepair?.repairs || []) {
+          if (item?.slotKey && typeof item.fullText === 'string' && item.fullText.trim()) {
+            repairByKey.set(item.slotKey.trim(), item.fullText);
+          }
+        }
+
+        for (const tf of truncatedProseFields) {
+          const candidateRaw = repairByKey.get(tf.slotKey);
+          if (!candidateRaw) continue;
+          const sanitizedCandidate = sanitizeSpokenJson(
+            candidateRaw,
+            verifiedSourceIds,
+            urlToSourceId,
+            tf.fieldKey
+          );
+          if (
+            typeof sanitizedCandidate === 'string' &&
+            sanitizedCandidate.length > tf.currentText.length + 120 &&
+            !/[,;:\u2013\u2014\-]$/.test(
+              sanitizedCandidate.replace(/(?:\s*\[\^[A-Za-z0-9_\-]+\])+\s*$/g, '').trim()
+            )
+          ) {
+            if (tf.kind === 'overview') {
+              parsedJson[tf.fieldKey] = sanitizedCandidate;
+            } else if (
+              tf.arrayKey &&
+              typeof tf.index === 'number' &&
+              Array.isArray(parsedJson[tf.arrayKey]) &&
+              parsedJson[tf.arrayKey][tf.index]
+            ) {
+              parsedJson[tf.arrayKey][tf.index][tf.fieldKey] = sanitizedCandidate;
+            }
+            console.log(
+              `[Stage 2 Prose Completeness Gate]: Repaired ${tf.slotKey} (${tf.currentText.length} -> ${sanitizedCandidate.length} chars).`
+            );
+          }
+        }
+      } catch (repairErr: any) {
+        console.warn(
+          `[Stage 2 Prose Completeness Warning]: Targeted prose repair skipped: ${repairErr?.message || String(repairErr)}`
+        );
+      }
+    }
+
     fs.writeFileSync(scriptOutputTarget, JSON.stringify(parsedJson, null, 2), 'utf-8');
   } else {
     fs.writeFileSync(scriptOutputTarget, sanitizeSpokenScript(stage2Response.text), 'utf-8');
